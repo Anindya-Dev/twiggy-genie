@@ -186,3 +186,50 @@ This document records the core engineering concepts implemented in Twiggy Genie,
 9. **Security Implications:** None; coordinates are validated floats.
 10. **Practical Example:** `tests/unit/test_eta_service.py` verifies `estimate_delivery_eta(10, ...)` equals `10 + travel_minutes`.
 
+---
+
+## Sprint 3: Security, Policy Enforcement & Concurrency
+
+### 13. Backend Policy Enforcement (`PolicyService`)
+
+1. **Technical Concept:** Enforcing safety and business invariants deterministically in backend code rather than trusting client inputs or LLM system prompts.
+2. **What Was Implemented:** `PolicyService` (`app/services/policy_service.py`) validating diet, allergens, budget, and restaurant open status on `CartService` and `OrderService`.
+3. **Why It Was Necessary:** LLMs can be tricked via prompt injection (e.g., adversarial restaurant descriptions) into recommending unsafe dishes; backend enforcement guarantees zero allergen/diet/budget violations.
+4. **How It Works Internally:** Uses `ALLOWED_DISH_VEG_TYPES_BY_DIET` (plus `jain_friendly` for Jain), case-insensitive set intersection for `user.allergens & dish.allergens`, and `total_amount <= user.budget`.
+5. **Why Selected Approach Was Preferred:** Single reusable service called by both cart and checkout paths.
+6. **Alternatives Considered:** Enforcing rules only at checkout (poor UX) or only in LLM prompts (unsafe).
+7. **Advantages & Disadvantages:** Advantage: impossible to bypass via API or prompt injection. Disadvantage: requires keeping user profile and dish metadata accurate.
+8. **Potential Failure Scenarios:** Empty/whitespace allergen strings—handled by stripping and lowercasing before set intersection.
+9. **Security Implications:** Prevents life-threatening allergen exposure and budget overruns.
+10. **Practical Example:** `test_dietary_and_allergen_policies_enforced_at_backend` verifies `D0003` (gluten) is blocked with `422 allergen_violation`.
+
+---
+
+### 14. Single-Use, Expiring Confirmation Tokens & Snapshot Hashing
+
+1. **Technical Concept:** Cryptographic commitment to cart state (`cart_snapshot_hash`) with atomic single-use consumption.
+2. **What Was Implemented:** `ConfirmationService` (`app/services/confirmation_service.py`) issuing `secrets.token_urlsafe(32)` tokens bound to SHA-256 of `(restaurant_id, sorted(dish_id, qty, price))`, expiring after `confirmation_expire_minutes`, with `requires_high_value_reconfirm` above ₹2,000.
+3. **Why It Was Necessary:** Prevents an agent or client from confirming a ₹300 cart and then silently swapping in ₹3,000 of items before calling `place_order`, or replaying an old confirmation ID.
+4. **How It Works Internally:** `consume_confirmation()` checks ownership (`403`), expiration (`422`), snapshot hash match (`422`), high-value flag (`422`), and runs an atomic `UPDATE ... WHERE is_used = false` checking `rowcount == 1`.
+5. **Why Selected Approach Was Preferred:** Atomic conditional `UPDATE` prevents TOCTOU (Time-of-Check to Time-of-Use) race conditions.
+6. **Alternatives Considered:** Boolean `confirmed=True` flag on `PlaceOrderRequest` (easily spoofed/replayed).
+7. **Advantages & Disadvantages:** Advantage: tamper-proof and replay-proof. Disadvantage: adds a two-step `/confirm` -> `/orders` flow.
+8. **Potential Failure Scenarios:** SQLite returning naive `datetime` for `expires_at`—handled by `_ensure_utc()`.
+9. **Security Implications:** Blocks confirmation replay, cross-user token theft, and silent cart tampering.
+10. **Practical Example:** `test_confirmation_single_use_expiration_tamper_and_cross_user` verifies all 4 failure modes.
+
+---
+
+### 15. Optimistic Concurrency Control (`Cart.version`)
+
+1. **Technical Concept:** Detecting lost updates in concurrent cart modifications using a monotonically increasing `version` column.
+2. **What Was Implemented:** `CartService._bump_cart_version()` executing `UPDATE carts SET version = version + 1 WHERE id = :id AND version = :expected` and raising `409 Conflict` if `rowcount != 1`.
+3. **Why It Was Necessary:** Two concurrent requests (e.g., user UI + AI agent) reading `version=2` and writing simultaneously would otherwise overwrite each other's changes.
+4. **How It Works Internally:** Callers pass `expected_version`; the database atomically checks and increments `version` in one statement.
+5. **Why Selected Approach Was Preferred:** Scales cleanly across SQLite and PostgreSQL without holding long-lived `SELECT ... FOR UPDATE` locks.
+6. **Alternatives Considered:** Pessimistic row locking (unavailable in SQLite and risks deadlocks under high contention).
+7. **Advantages & Disadvantages:** Advantage: lock-free and fast. Disadvantage: callers must handle `409` by refreshing and retrying.
+8. **Potential Failure Scenarios:** Omitting `expected_version` falls back to current `cart.version` for backward compatibility.
+9. **Security Implications:** Prevents race-condition budget bypasses when two parallel `add_to_cart` calls race.
+10. **Practical Example:** `test_optimistic_concurrency_rejects_stale_cart_version` verifies stale `expected_version` returns `409 cart_version_conflict`.
+

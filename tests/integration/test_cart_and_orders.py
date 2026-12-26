@@ -102,10 +102,14 @@ async def test_order_placement_idempotency_lifecycle_and_isolation(
 
     await client.post("/api/v1/cart/items", json={"dish_id": "D0001", "quantity": 2}, headers=headers_a)
 
-    # Place order with idempotency key
+    confirm_resp = await client.post("/api/v1/orders/confirm", headers=headers_a)
+    assert confirm_resp.status_code == 201
+    confirmation_id = confirm_resp.json()["confirmation_id"]
+
+    # Place order with idempotency key + confirmation_id
     order_resp = await client.post(
         "/api/v1/orders",
-        json={"idempotency_key": "idem-key-001"},
+        json={"idempotency_key": "idem-key-001", "confirmation_id": confirmation_id},
         headers=headers_a,
     )
     assert order_resp.status_code == 201
@@ -124,7 +128,7 @@ async def test_order_placement_idempotency_lifecycle_and_isolation(
     # Idempotent replay returns exact same order
     replay_resp = await client.post(
         "/api/v1/orders",
-        json={"idempotency_key": "idem-key-001"},
+        json={"idempotency_key": "idem-key-001", "confirmation_id": confirmation_id},
         headers=headers_a,
     )
     assert replay_resp.status_code == 201

@@ -1,13 +1,15 @@
-"""Shopping cart service with dynamic pricing and single-restaurant enforcement."""
+"""Shopping cart service with dynamic pricing, policy enforcement, and optimistic locking."""
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import ConflictError, NotFoundError, PolicyViolationError
 from app.models.catalog import Dish, Restaurant
 from app.models.commerce import Cart, CartItem
+from app.models.user import User
 from app.schemas.commerce import CartItemResponse, CartResponse
+from app.services.policy_service import PolicyService
 
 
 class CartService:
@@ -29,17 +31,46 @@ class CartService:
         return cart
 
     @staticmethod
+    async def _bump_cart_version(
+        db: AsyncSession,
+        cart: Cart,
+        expected_version: int | None,
+    ) -> None:
+        if expected_version is not None and cart.version != expected_version:
+            raise ConflictError(
+                "Cart was modified concurrently; please refresh and retry",
+                code="cart_version_conflict",
+            )
+        target_version = expected_version if expected_version is not None else cart.version
+        stmt = (
+            update(Cart)
+            .where(Cart.id == cart.id, Cart.version == target_version)
+            .values(version=target_version + 1)
+        )
+        result = await db.execute(stmt)
+        if result.rowcount != 1:
+            raise ConflictError(
+                "Cart was modified concurrently; please refresh and retry",
+                code="cart_version_conflict",
+            )
+        cart.version = target_version + 1
+
+    @staticmethod
+    async def _load_dishes_by_id(db: AsyncSession, cart: Cart) -> dict[str, Dish]:
+        dish_ids = [item.dish_id for item in cart.items]
+        if not dish_ids:
+            return {}
+        dishes = list((await db.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
+        return {d.id: d for d in dishes}
+
+    @staticmethod
     async def _build_cart_response(db: AsyncSession, cart: Cart) -> CartResponse:
         restaurant_name: str | None = None
         if cart.restaurant_id:
             restaurant = await db.get(Restaurant, cart.restaurant_id)
             restaurant_name = restaurant.name if restaurant else None
 
-        dish_ids = [item.dish_id for item in cart.items]
-        dishes_by_id: dict[str, Dish] = {}
-        if dish_ids:
-            dishes = list((await db.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
-            dishes_by_id = {d.id: d for d in dishes}
+        dishes_by_id = await CartService._load_dishes_by_id(db, cart)
 
         item_responses: list[CartItemResponse] = []
         subtotal = 0
@@ -86,11 +117,12 @@ class CartService:
     @staticmethod
     async def add_to_cart(
         db: AsyncSession,
-        user_id: str,
+        user: User,
         dish_id: str,
         quantity: int,
+        expected_version: int | None = None,
     ) -> CartResponse:
-        """Add a dish to the user's cart, enforcing open-restaurant and single-restaurant rules."""
+        """Add a dish to the user's cart after enforcing safety, budget, and concurrency rules."""
         dish = await db.get(Dish, dish_id)
         if dish is None:
             raise NotFoundError(f"Dish '{dish_id}' not found", code="dish_not_found")
@@ -104,14 +136,25 @@ class CartService:
                 code="restaurant_closed",
             )
 
-        cart = await CartService._get_or_create_cart_orm(db, user_id)
+        PolicyService.validate_dish_for_user(user, dish)
 
+        cart = await CartService._get_or_create_cart_orm(db, user.id)
         if cart.items and cart.restaurant_id and cart.restaurant_id != dish.restaurant_id:
             raise ConflictError(
                 "Cart already contains items from another restaurant. Clear cart first.",
                 code="different_restaurant",
             )
 
+        # Compute projected total before mutating so budget is enforced deterministically
+        dishes_by_id = await CartService._load_dishes_by_id(db, cart)
+        projected_total = dish.price * quantity + sum(
+            dishes_by_id[i.dish_id].price * i.quantity
+            for i in cart.items
+            if i.dish_id in dishes_by_id
+        )
+        PolicyService.validate_budget_for_user(user, projected_total)
+
+        await CartService._bump_cart_version(db, cart, expected_version)
         cart.restaurant_id = dish.restaurant_id
         existing_item = next((i for i in cart.items if i.dish_id == dish_id), None)
         if existing_item is not None:
@@ -121,7 +164,6 @@ class CartService:
             db.add(new_item)
             cart.items.append(new_item)
 
-        cart.version += 1
         await db.commit()
         await db.refresh(cart, attribute_names=["items"])
         return await CartService._build_cart_response(db, cart)
@@ -129,16 +171,27 @@ class CartService:
     @staticmethod
     async def update_item_quantity(
         db: AsyncSession,
-        user_id: str,
+        user: User,
         dish_id: str,
         quantity: int,
+        expected_version: int | None = None,
     ) -> CartResponse:
         """Update item quantity; quantity=0 removes the item from the cart."""
-        cart = await CartService._get_or_create_cart_orm(db, user_id)
+        cart = await CartService._get_or_create_cart_orm(db, user.id)
         existing_item = next((i for i in cart.items if i.dish_id == dish_id), None)
         if existing_item is None:
             raise NotFoundError(f"Dish '{dish_id}' is not in cart", code="cart_item_not_found")
 
+        if quantity > 0:
+            dishes_by_id = await CartService._load_dishes_by_id(db, cart)
+            projected_total = sum(
+                dishes_by_id[i.dish_id].price * (quantity if i.dish_id == dish_id else i.quantity)
+                for i in cart.items
+                if i.dish_id in dishes_by_id
+            )
+            PolicyService.validate_budget_for_user(user, projected_total)
+
+        await CartService._bump_cart_version(db, cart, expected_version)
         if quantity == 0:
             cart.items.remove(existing_item)
             await db.delete(existing_item)
@@ -147,20 +200,22 @@ class CartService:
         else:
             existing_item.quantity = quantity
 
-        cart.version += 1
         await db.commit()
         await db.refresh(cart, attribute_names=["items"])
         return await CartService._build_cart_response(db, cart)
 
     @staticmethod
-    async def clear_cart(db: AsyncSession, user_id: str) -> CartResponse:
+    async def clear_cart(
+        db: AsyncSession,
+        user_id: str,
+        expected_version: int | None = None,
+    ) -> CartResponse:
         """Remove all items from the user's cart."""
         cart = await CartService._get_or_create_cart_orm(db, user_id)
+        await CartService._bump_cart_version(db, cart, expected_version)
         for item in list(cart.items):
             await db.delete(item)
         cart.items.clear()
         cart.restaurant_id = None
-        cart.version += 1
         await db.commit()
         return await CartService._build_cart_response(db, cart)
-

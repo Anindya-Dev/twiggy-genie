@@ -1,4 +1,4 @@
-"""Order placement and deterministic order-lifecycle state machine service."""
+"""Order confirmation, placement, and deterministic order-lifecycle state machine service."""
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,8 +13,15 @@ from app.core.exceptions import (
 from app.models.catalog import Dish, Restaurant
 from app.models.commerce import Cart, Order, OrderItem
 from app.models.user import User
-from app.schemas.commerce import OrderItemResponse, OrderResponse, OrderStatus
+from app.schemas.commerce import (
+    OrderConfirmationResponse,
+    OrderItemResponse,
+    OrderResponse,
+    OrderStatus,
+)
+from app.services.confirmation_service import ConfirmationService, compute_cart_snapshot_hash
 from app.services.eta_service import estimate_delivery_eta, resolve_user_coords
+from app.services.policy_service import PolicyService
 
 VALID_ORDER_TRANSITIONS: dict[str, set[str]] = {
     "PLACED": {"CONFIRMED", "CANCELLED"},
@@ -59,15 +66,50 @@ def _to_order_response(order: Order) -> OrderResponse:
 
 
 class OrderService:
-    """Service layer for order creation, idempotency, and state machine transitions."""
+    """Service layer for order confirmation, creation, idempotency, and state machine transitions."""
+
+    @staticmethod
+    async def confirm_order(db: AsyncSession, user: User) -> OrderConfirmationResponse:
+        """Validate policies on active cart and issue a single-use expiring confirmation ID."""
+        cart = await db.scalar(
+            select(Cart)
+            .where(Cart.user_id == user.id)
+            .options(selectinload(Cart.items))
+        )
+        if cart is None or not cart.items or not cart.restaurant_id:
+            raise PolicyViolationError("Cannot confirm an empty cart", code="empty_cart")
+
+        restaurant = await db.get(Restaurant, cart.restaurant_id)
+        if restaurant is None:
+            raise NotFoundError("Restaurant not found", code="restaurant_not_found")
+
+        dish_ids = [item.dish_id for item in cart.items]
+        dishes = list((await db.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
+        dishes_by_id = {d.id: d for d in dishes}
+
+        confirmation = await ConfirmationService.create_confirmation(
+            db=db,
+            user=user,
+            cart=cart,
+            restaurant=restaurant,
+            dishes_by_id=dishes_by_id,
+        )
+        return OrderConfirmationResponse(
+            confirmation_id=confirmation.id,
+            total_amount=confirmation.total_amount,
+            requires_high_value_reconfirm=confirmation.requires_high_value_reconfirm,
+            expires_at=confirmation.expires_at,
+        )
 
     @staticmethod
     async def place_order(
         db: AsyncSession,
         user: User,
         idempotency_key: str,
+        confirmation_id: str,
+        high_value_confirmed: bool = False,
     ) -> OrderResponse:
-        """Create an order transactionally from the user's cart with idempotency support."""
+        """Create an order transactionally after validating policies and consuming confirmation."""
         existing_order = await db.scalar(
             select(Order)
             .where(Order.idempotency_key == idempotency_key)
@@ -89,25 +131,39 @@ class OrderService:
         restaurant = await db.get(Restaurant, cart.restaurant_id)
         if restaurant is None:
             raise NotFoundError("Restaurant not found", code="restaurant_not_found")
-        if not restaurant.is_open:
-            raise PolicyViolationError(
-                f"Restaurant '{restaurant.name}' is currently closed",
-                code="restaurant_closed",
-            )
 
         dish_ids = [item.dish_id for item in cart.items]
         dishes = list((await db.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
         dishes_by_id = {d.id: d for d in dishes}
+        for cart_item in cart.items:
+            if cart_item.dish_id not in dishes_by_id:
+                raise NotFoundError(f"Dish '{cart_item.dish_id}' not found", code="dish_not_found")
 
-        total_amount = 0
+        total_amount = PolicyService.validate_cart_policies(
+            user=user,
+            restaurant=restaurant,
+            items=list(cart.items),
+            dishes_by_id=dishes_by_id,
+        )
+
+        snapshot_items = [
+            (item.dish_id, item.quantity, dishes_by_id[item.dish_id].price)
+            for item in cart.items
+        ]
+        snapshot_hash = compute_cart_snapshot_hash(restaurant.id, snapshot_items)
+
+        await ConfirmationService.consume_confirmation(
+            db=db,
+            user_id=user.id,
+            confirmation_id=confirmation_id,
+            expected_hash=snapshot_hash,
+            high_value_confirmed=high_value_confirmed,
+        )
+
         max_prep_minutes = 0
         order_items: list[OrderItem] = []
-
         for cart_item in cart.items:
-            dish = dishes_by_id.get(cart_item.dish_id)
-            if dish is None:
-                raise NotFoundError(f"Dish '{cart_item.dish_id}' not found", code="dish_not_found")
-            total_amount += dish.price * cart_item.quantity
+            dish = dishes_by_id[cart_item.dish_id]
             max_prep_minutes = max(max_prep_minutes, dish.prep_minutes)
             order_items.append(
                 OrderItem(
@@ -147,7 +203,7 @@ class OrderService:
         cart.version += 1
 
         await db.commit()
-        await db.refresh(order, attribute_names=["items", "updated_at", "status"])
+        await db.refresh(order, attribute_names=["items"])
         return _to_order_response(order)
 
     @staticmethod

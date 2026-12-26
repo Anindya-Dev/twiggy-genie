@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     dataset_dir: Path = Path("twiggy_genie_v1")
     api_v1_prefix: str = "/api/v1"
     high_value_order_threshold: int = 2000
+    confirmation_expire_minutes: int = 10
     jwt_secret_key: str = "dev-only-insecure-secret-change-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60

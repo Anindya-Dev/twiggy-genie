@@ -1,6 +1,6 @@
 """Shopping cart endpoints."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -30,9 +30,10 @@ async def add_to_cart(
     """Add a dish to the authenticated user's cart."""
     return await CartService.add_to_cart(
         db=db,
-        user_id=current_user.id,
+        user=current_user,
         dish_id=payload.dish_id,
         quantity=payload.quantity,
+        expected_version=payload.expected_version,
     )
 
 
@@ -46,17 +47,22 @@ async def update_cart_item(
     """Update a cart item's quantity (0 removes the item)."""
     return await CartService.update_item_quantity(
         db=db,
-        user_id=current_user.id,
+        user=current_user,
         dish_id=dish_id,
         quantity=payload.quantity,
+        expected_version=payload.expected_version,
     )
 
 
 @cart_router.delete("", response_model=CartResponse)
 async def clear_cart(
+    expected_version: int | None = Query(default=None, ge=1),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CartResponse:
     """Clear all items from the authenticated user's cart."""
-    return await CartService.clear_cart(db=db, user_id=current_user.id)
-
+    return await CartService.clear_cart(
+        db=db,
+        user_id=current_user.id,
+        expected_version=expected_version,
+    )
