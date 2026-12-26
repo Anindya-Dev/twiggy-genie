@@ -1,9 +1,11 @@
 """FastAPI application entrypoint for Twiggy Genie."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +58,32 @@ def create_app() -> FastAPI:
     application.include_router(orders_router)
     application.include_router(agent_router)
     application.include_router(mcp_router)
+
+    static_dir = Path(__file__).resolve().parent / "static"
+    if static_dir.exists():
+        application.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+        @application.get("/", include_in_schema=False)
+        async def serve_pwa_index() -> FileResponse:
+            return FileResponse(static_dir / "index.html", media_type="text/html")
+
+        @application.get("/manifest.json", include_in_schema=False)
+        async def serve_manifest() -> FileResponse:
+            return FileResponse(
+                static_dir / "manifest.json",
+                media_type="application/manifest+json",
+            )
+
+        @application.get("/sw.js", include_in_schema=False)
+        async def serve_service_worker() -> FileResponse:
+            return FileResponse(
+                static_dir / "sw.js",
+                media_type="application/javascript",
+            )
+
+        @application.get("/offline.html", include_in_schema=False)
+        async def serve_offline() -> FileResponse:
+            return FileResponse(static_dir / "offline.html", media_type="text/html")
 
     @application.get("/health", tags=["system"])
     async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:

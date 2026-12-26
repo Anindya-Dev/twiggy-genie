@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#B6FF36" />
+  <meta name="description" content="Twiggy Genie — Dark Neo-Brutalist AI Food Commerce PWA" />
+  <title>Twiggy Genie — Your cravings. Our intelligence.</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/layout.css" />
+  <link rel="stylesheet" href="/static/css/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Top Bar (<768px) -->
+    <header class="mobile-topbar">
+      <a class="brand-lockup" href="/">
+        <img class="brand-icon" src="/static/icons/icon.svg" alt="Twiggy Genie" />
+        <span>Twiggy Genie</span>
+      </a>
+      <div style="display:flex;gap:0.5rem;align-items:center;">
+        <button class="pill-control" id="mobile-city-btn" type="button" aria-label="Select city">
+          <span>Bengaluru</span>
+        </button>
+        <button class="pill-control" id="mobile-cart-btn" type="button" aria-label="Open shopping cart">
+          <span>Cart</span>
+          <span class="badge-count" id="mobile-cart-count">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Tablet & Desktop Left Navigation Rail -->
+    <aside class="sidebar-rail" aria-label="Primary navigation">
+      <div>
+        <a class="brand-lockup" href="/">
+          <img class="brand-icon" src="/static/icons/icon.svg" alt="Twiggy Genie" />
+          <span>Twiggy Genie</span>
+        </a>
+        <nav class="nav-list">
+          <button class="nav-item is-active" type="button" data-view="home"><span>Home</span></button>
+          <button class="nav-item" type="button" data-view="chat"><span>Genie Chat</span></button>
+          <button class="nav-item" type="button" data-view="restaurants"><span>Restaurants</span></button>
+          <button class="nav-item" type="button" data-view="orders"><span>My Orders</span></button>
+          <button class="nav-item" type="button" data-view="cart">
+            <span>My Cart</span>
+            <span class="badge-count" id="sidebar-cart-count">0</span>
+          </button>
+          <button class="nav-item" type="button" data-view="profile"><span>Profile</span></button>
+        </nav>
+      </div>
+
+      <div class="sidebar-promo">
+        <h4>Let the AI Genie plan your next meal!</h4>
+        <p>Backed by live restaurant menus, allergen safety, and single-use checkout confirmation.</p>
+      </div>
+    </aside>
+
+    <!-- Center Main Discovery & Chat Canvas -->
+    <main class="main-canvas">
+      <div class="desktop-topbar">
+        <div style="display:flex;gap:0.65rem;align-items:center;">
+          <button class="pill-control" id="desktop-city-btn" type="button">Bengaluru</button>
+          <span class="status-badge lime">AI Commerce Ready</span>
+        </div>
+        <div style="display:flex;gap:0.65rem;align-items:center;">
+          <button class="pill-control" id="desktop-profile-btn" type="button">Set Eval Profile</button>
+          <button class="pill-control" id="desktop-cart-btn" type="button">
+            Cart <span class="badge-count" id="desktop-cart-count">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Hero Section -->
+      <section class="hero-card" aria-label="AI Genie Search">
+        <div class="hero-grid">
+          <div>
+            <h1 class="hero-title">Your cravings.<br /><span class="accent">Our intelligence.</span></h1>
+            <p class="hero-subtitle">
+              Discover amazing food, explore restaurants and let your AI Genie find exactly what you're craving.
+            </p>
+            <form class="genie-search-bar" id="hero-search-form">
+              <input
+                class="genie-search-input"
+                id="hero-search-input"
+                type="text"
+                placeholder="What would you like to eat today?"
+                aria-label="Ask Twiggy Genie"
+              />
+              <button class="btn-lime" type="submit">Ask Genie</button>
+            </form>
+            <div class="prompt-chips" aria-label="Suggested prompts">
+              <button class="prompt-chip" type="button">Find vegetarian food under ₹200.</button>
+              <button class="prompt-chip" type="button">Show me high-protein meals.</button>
+              <button class="prompt-chip" type="button">Find Jain restaurants.</button>
+              <button class="prompt-chip" type="button">I want something spicy.</button>
+              <button class="prompt-chip" type="button">Find the best-rated restaurants nearby.</button>
+            </div>
+          </div>
+          <div class="genie-mascot-wrap">
+            <img class="genie-mascot" src="/static/icons/icon.svg" alt="Twiggy Genie AI Mascot" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Food Categories -->
+      <section aria-label="Food categories">
+        <div class="section-header">
+          <h2 class="section-title">Categories</h2>
+        </div>
+        <div class="category-scroll">
+          <button class="category-pill is-active" type="button" data-category="all">All</button>
+          <button class="category-pill" type="button" data-category="veg">Vegetarian</button>
+          <button class="category-pill" type="button" data-category="nonveg">Non-Vegetarian</button>
+          <button class="category-pill" type="button" data-category="jain">Jain</button>
+          <button class="category-pill" type="button" data-category="breakfast">Breakfast</button>
+          <button class="category-pill" type="button" data-category="lunch">Lunch</button>
+          <button class="category-pill" type="button" data-category="dinner">Dinner</button>
+          <button class="category-pill" type="button" data-category="desserts">Desserts</button>
+          <button class="category-pill" type="button" data-category="high-protein">High Protein</button>
+        </div>
+      </section>
+
+      <!-- Picked by your Genie -->
+      <section class="surface-card" aria-label="Picked by your Genie">
+        <div class="section-header">
+          <h2 class="section-title">Picked by your Genie</h2>
+          <span class="status-badge purple">Live Backend</span>
+        </div>
+        <div id="genie-picks-container" class="empty-state">
+          Sign in or create an evaluation profile to load personalized recommendations from real restaurant menus.
+        </div>
+      </section>
+
+      <!-- Restaurant Discovery -->
+      <section class="surface-card" id="restaurants-section" aria-label="Restaurant discovery">
+        <div class="section-header">
+          <h2 class="section-title">Restaurants</h2>
+          <span id="restaurant-count-label" style="color:var(--text-secondary);font-size:0.85rem;">Live Catalog</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.85rem;">
+          <input
+            class="form-input"
+            id="restaurant-filter-input"
+            type="text"
+            placeholder="Filter by restaurant or cuisine..."
+            style="flex:1;min-width:180px;"
+            aria-label="Filter restaurants"
+          />
+          <button class="btn-secondary" id="restaurant-filter-btn" type="button">Filter</button>
+        </div>
+        <div id="restaurants-grid" class="discovery-grid">
+          <div class="empty-state">
+            Loading restaurants...
+          </div>
+        </div>
+      </section>
+
+      <!-- Orders Tracking & History -->
+      <section class="surface-card" id="orders-section" aria-label="My Orders">
+        <div class="section-header">
+          <h2 class="section-title">My Orders</h2>
+          <button class="btn-secondary" id="refresh-orders-btn" type="button">Refresh</button>
+        </div>
+        <div id="orders-view-list">
+          <div class="empty-state">Set an evaluation profile to view and track your orders.</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right AI Activity Panel -->
+    <aside class="activity-rail" aria-label="AI Agent Activity">
+      <section class="surface-card">
+        <div class="section-header">
+          <h3 class="section-title" style="font-size:var(--text-h3);">Agent Activity</h3>
+          <span class="status-badge lime">SSE</span>
+        </div>
+        <div id="agent-activity-log" class="empty-state" style="padding:1rem;font-size:0.85rem;">
+          Waiting for your first Genie request. Real-time SSE events from <code>/api/v1/agent/chat/stream</code> will appear here.
+        </div>
+      </section>
+
+      <section class="surface-card">
+        <div class="section-header">
+          <h3 class="section-title" style="font-size:var(--text-h3);">Safety &amp; Policy</h3>
+          <span class="status-badge purple">Backend Enforced</span>
+        </div>
+        <p style="margin:0;color:var(--text-secondary);font-size:0.85rem;">
+          Diet, allergen, budget, and &gt;₹2,000 re-confirmation rules are enforced server-side on every cart and checkout action.
+        </p>
+      </section>
+    </aside>
+
+    <!-- Mobile Bottom Navigation (<768px) -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+      <button class="bottom-nav-btn is-active" type="button" data-view="home">Home</button>
+      <button class="bottom-nav-btn" type="button" data-view="chat">Genie</button>
+      <button class="bottom-nav-btn" type="button" data-view="restaurants">Explore</button>
+      <button class="bottom-nav-btn" type="button" data-view="orders">Orders</button>
+      <button class="bottom-nav-btn" type="button" data-view="profile">Profile</button>
+    </nav>
+  </div>
+
+  <!-- Phase 3 Modals & Drawers -->
+  <div id="profile-modal-backdrop" class="modal-backdrop hidden"></div>
+  <div id="menu-modal-backdrop" class="modal-backdrop hidden"></div>
+  <div id="checkout-modal-backdrop" class="modal-backdrop hidden"></div>
+  <div id="cart-drawer-backdrop" class="drawer-backdrop hidden"></div>
+
+  <script type="module" src="/static/js/main.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
+
