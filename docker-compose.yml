@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-twiggy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-twiggy_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-twiggy_genie}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-twiggy} -d ${POSTGRES_DB:-twiggy_genie}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-twiggy}:${POSTGRES_PASSWORD:-twiggy_dev_password}@db:5432/${POSTGRES_DB:-twiggy_genie}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY before starting production compose}
+      ENABLE_EVAL_ENDPOINT: ${ENABLE_EVAL_ENDPOINT:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+

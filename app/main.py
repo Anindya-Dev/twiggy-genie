@@ -26,6 +26,7 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application startup and shutdown lifecycle."""
+    settings.validate_production_security()
     logger.info("app_starting", app_name=settings.app_name, environment=settings.environment)
     yield
     logger.info("app_shutting_down", app_name=settings.app_name)

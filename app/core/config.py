@@ -31,6 +31,22 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60
     enable_eval_endpoint: bool = True
 
+    def validate_production_security(self) -> None:
+        """Fail fast if production is started with an insecure, short, or low-entropy JWT secret."""
+        if self.environment == "production":
+            weak_defaults = {
+                "",
+                "dev-only-insecure-secret-change-in-production",
+                "replace-with-a-32-byte-random-secret",
+                "secret",
+                "changeme",
+            }
+            key = self.jwt_secret_key.strip()
+            if key in weak_defaults or len(key) < 32 or len(set(key)) < 10:
+                raise RuntimeError(
+                    "JWT_SECRET_KEY must be a strong random secret (>=32 chars, high entropy) in production."
+                )
+
 
 @lru_cache
 def get_settings() -> Settings:
