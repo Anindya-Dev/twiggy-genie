@@ -20,12 +20,14 @@ class AddToCartRequest(BaseModel):
 
     dish_id: str = Field(min_length=1, max_length=16)
     quantity: int = Field(default=1, gt=0, le=50)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class UpdateCartItemRequest(BaseModel):
     """Request payload to update a cart item's quantity (0 removes it)."""
 
     quantity: int = Field(ge=0, le=50)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class CartItemResponse(BaseModel):
@@ -54,10 +56,21 @@ class CartResponse(BaseModel):
     subtotal: int
 
 
+class OrderConfirmationResponse(BaseModel):
+    """Single-use, expiring confirmation token response for checkout."""
+
+    confirmation_id: str
+    total_amount: int
+    requires_high_value_reconfirm: bool
+    expires_at: datetime
+
+
 class PlaceOrderRequest(BaseModel):
     """Request payload for placing an order from the active cart."""
 
     idempotency_key: str = Field(min_length=1, max_length=128)
+    confirmation_id: str = Field(min_length=1, max_length=64)
+    high_value_confirmed: bool = False
 
 
 class AdvanceOrderRequest(BaseModel):
