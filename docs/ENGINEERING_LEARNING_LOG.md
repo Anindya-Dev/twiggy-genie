@@ -280,3 +280,20 @@ This document records the core engineering concepts implemented in Twiggy Genie,
 9. **Security Implications:** `/api/v1/agent/chat` and `/chat/stream` both require `get_current_user` Bearer JWT authentication.
 10. **Practical Example:** `test_intents_e2e_evaluation_suite` runs all 40 `intents.json` scenarios end-to-end.
 
+---
+
+## Sprint 5: Production Readiness & Containerization
+
+### 19. Dockerization, Non-Root Containers & Fail-Fast Secret Validation
+
+1. **Technical Concept:** Packaging the application into a minimal, non-root OCI container with startup schema migration, idempotent seeding, healthchecks, and fail-fast secret validation.
+2. **What Was Implemented:** `Dockerfile`, `docker-compose.yml` (`postgres:16-alpine` + `api`), `scripts/entrypoint.sh`, `.dockerignore`, and `Settings.validate_production_security()` in `app/core/config.py` invoked during FastAPI `lifespan`.
+3. **Why It Was Necessary:** Running containers as `root` widens blast radius on compromise; starting production with a default dev `JWT_SECRET_KEY` would allow anyone to forge JWTs.
+4. **How It Works Internally:** `Dockerfile` creates `appuser`, installs dependencies, and sets `USER appuser`. `entrypoint.sh` runs `alembic upgrade head && python -m app.db.seed && exec uvicorn ...`. `lifespan` calls `validate_production_security()`, aborting startup if `ENVIRONMENT=production` uses an insecure secret.
+5. **Why Selected Approach Was Preferred:** `exec uvicorn` ensures PID 1 signal forwarding (`SIGTERM` graceful shutdown), and `depends_on: condition: service_healthy` waits for Postgres readiness.
+6. **Alternatives Considered:** Running migrations manually after deploy or baking `.env` into the image (never bake secrets into Docker images).
+7. **Advantages & Disadvantages:** Advantage: reproducible dev/prod parity. Disadvantage: multi-replica deployments should run migrations as a pre-deploy job rather than on every container boot.
+8. **Potential Failure Scenarios:** Missing `JWT_SECRET_KEY` in production—fails fast at startup (`RuntimeError`) rather than running insecurely.
+9. **Security Implications:** Non-root container, `.dockerignore` excludes `.env`/`.git`/`.venv`/`.db`, and mandatory strong `JWT_SECRET_KEY`.
+10. **Practical Example:** `tests/unit/test_production_config.py` verifies `validate_production_security()` rejects default/short secrets in production.
+
