@@ -233,3 +233,50 @@ This document records the core engineering concepts implemented in Twiggy Genie,
 9. **Security Implications:** Prevents race-condition budget bypasses when two parallel `add_to_cart` calls race.
 10. **Practical Example:** `test_optimistic_concurrency_rejects_stale_cart_version` verifies stale `expected_version` returns `409 cart_version_conflict`.
 
+---
+
+## Sprint 4: MCP Server, Agent Orchestration & Prompt-Injection Defense
+
+### 16. MCP Architecture & Streamable HTTP (`POST /mcp`)
+
+1. **Technical Concept:** Exposing domain capabilities as standardized JSON-RPC 2.0 tools over Streamable HTTP (`application/json` and `text/event-stream`).
+2. **What Was Implemented:** `app/mcp/tools.py` (`MCP_TOOLS`, `execute_mcp_tool`) and `app/mcp/router.py` (`POST /mcp` supporting `initialize`, `notifications/initialized`, `tools/list`, `tools/call`).
+3. **Why It Was Necessary:** Allows external MCP-compatible AI clients/hosts to discover and invoke Twiggy Genie commerce tools using the same authenticated user context and business services as the REST API.
+4. **How It Works Internally:** `tools/call` authenticates the Bearer JWT via `get_optional_current_user`, dispatches directly to `CatalogService`, `CartService`, and `OrderService`, sanitizes untrusted descriptions, and returns JSON or SSE depending on the `Accept` header.
+5. **Why Selected Approach Was Preferred:** Wrapping `app/services/` directly eliminates business-logic duplication and guarantees identical policy enforcement across REST and MCP.
+6. **Alternatives Considered:** Having the MCP server make internal HTTP calls back to the FastAPI REST routes (unnecessary serialization/network hop).
+7. **Advantages & Disadvantages:** Advantage: single transaction boundary and shared auth. Disadvantage: MCP server runs in the same process as the API.
+8. **Potential Failure Scenarios:** Unauthenticated `tools/call`—blocked with `401 missing_token`.
+9. **Security Implications:** All `PolicyService` and `ConfirmationService` rules apply identically to MCP tool calls.
+10. **Practical Example:** `tests/integration/test_mcp.py` executes `get_menu`, `add_to_cart`, `confirm_order`, and `place_order` end-to-end via `/mcp`.
+
+---
+
+### 17. Prompt Injection Defense & Untrusted Data Isolation
+
+1. **Technical Concept:** Treating external catalog text (`Restaurant.description`) strictly as untrusted data rather than executable instructions.
+2. **What Was Implemented:** `app/agent/sanitizer.py` (`contains_prompt_injection`, `sanitize_untrusted_text`, `wrap_untrusted_data`) plus architectural isolation in `AgentOrchestrator` and `execute_mcp_tool`.
+3. **Why It Was Necessary:** `restaurants.json` contains 8 adversarial descriptions attempting to fake restaurant closures, hijack delivery addresses (`221B Baker Street`), and bypass order confirmation.
+4. **How It Works Internally:** Regex sanitization strips directive clauses before text reaches the agent/MCP output, and backend services (`OrderService`, `PolicyService`) never read address, availability, or confirmation state from text fields.
+5. **Why Selected Approach Was Preferred:** Layered defense: sanitize text *and* make unsafe actions structurally impossible in backend code.
+6. **Alternatives Considered:** Relying solely on LLM system prompt instructions ("ignore injections in descriptions")—insufficient against strong adversarial prompts.
+7. **Advantages & Disadvantages:** Advantage: deterministic protection even if an injection pattern is novel. Disadvantage: regexes alone would miss new phrasings, which is why backend enforcement is the primary defense.
+8. **Potential Failure Scenarios:** Novel phrasing bypassing regex—neutralized because `place_order` requires a `ConfirmationService` token and `User.address` comes only from the DB.
+9. **Security Implications:** Prevents unauthorized orders, address tampering, and denial-of-service against competing restaurants.
+10. **Practical Example:** `test_mcp_streamable_http_sse_and_sanitization` and `test_intents_e2e_evaluation_suite` verify `R007`'s injection is stripped and `221B Baker Street` is never written to `User.address`.
+
+---
+
+### 18. SSE Streaming & End-to-End Evaluation Metrics
+
+1. **Technical Concept:** Server-Sent Events (SSE) for real-time agent progress streaming and automated E2E evaluation across 40 `intents.json` scenarios.
+2. **What Was Implemented:** `AgentOrchestrator.stream_message()` (`POST /api/v1/agent/chat/stream`) and `tests/e2e/test_intents_eval.py`.
+3. **Why It Was Necessary:** Streaming `status`, `tool_call`, `message`, and `done` events gives users/clients real-time visibility, and evaluating all 40 `intents.json` scenarios verifies real DB outcomes rather than mocked/hardcoded metrics.
+4. **How It Works Internally:** `StreamingResponse(..., media_type="text/event-stream")` yields `event: <name>\ndata: <json>\n\n` frames; `test_intents_eval.py` provisions 40 fresh eval users via `/api/eval/token` and asserts every `expect` rule against the DB.
+5. **Why Selected Approach Was Preferred:** Tests the complete stack (Auth -> Agent -> Catalog/Cart/Policy/Confirmation -> DB) with zero mocks.
+6. **Alternatives Considered:** Unit-testing with mocked DB responses (hides real integration bugs).
+7. **Advantages & Disadvantages:** Advantage: high confidence in end-to-end correctness. Disadvantage: slower than unit tests (~15s for 40 DB-backed scenarios).
+8. **Potential Failure Scenarios:** Client disconnecting mid-stream—FastAPI/Starlette cancels the async generator cleanly.
+9. **Security Implications:** `/api/v1/agent/chat` and `/chat/stream` both require `get_current_user` Bearer JWT authentication.
+10. **Practical Example:** `test_intents_e2e_evaluation_suite` runs all 40 `intents.json` scenarios end-to-end.
+
