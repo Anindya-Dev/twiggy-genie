@@ -1,0 +1,141 @@
+# Engineering Learning Log
+
+This document records the core engineering concepts implemented in Twiggy Genie, how they work internally, and why they were chosen.
+
+---
+
+## Sprint 1: Foundation
+
+### 1. FastAPI Dependency Injection (`Depends`)
+
+1. **Technical Concept:** Inversion of Control (IoC) via FastAPI's `Depends()` system for request-scoped resources.
+2. **What Was Implemented:** `get_db()` in `app/db/session.py` yields an `AsyncSession` per HTTP request and closes it in a `finally` block; `GET /health` in `app/main.py` declares `db: AsyncSession = Depends(get_db)`.
+3. **Why It Was Necessary:** Database sessions must never be shared globally across concurrent async requests, and tests need to swap the production database for an isolated test database without modifying route code.
+4. **How It Works Internally:** FastAPI inspects the route signature, resolves `get_db` before calling the handler, enters the async generator, passes the yielded `AsyncSession`, and resumes the generator's `finally` block after the response is sent.
+5. **Why Selected Approach Was Preferred:** Clean, declarative, type-safe, and natively supports `app.dependency_overrides[get_db]` in `tests/conftest.py`.
+6. **Alternatives Considered:** Creating `AsyncSessionLocal()` manually inside every route or using global middleware-bound contextvars.
+7. **Advantages & Disadvantages:** Advantage: automatic cleanup and trivial test mocking. Disadvantage: FastAPI-specific, so non-HTTP entrypoints (CLI seeder, MCP server) must manage sessions via `async with AsyncSessionLocal()`.
+8. **Potential Failure Scenarios:** Forgetting `finally: await session.close()` leaks connections under load; sharing one session across `asyncio.gather()` tasks causes race errors.
+9. **Security Implications:** Ensures each request gets a clean session state without leaked transaction data from previous users.
+10. **Practical Example:** In `tests/conftest.py`, `app.dependency_overrides[get_db] = _override_get_db` redirects `/health` to an isolated `tmp_path/test_twiggy.db` SQLite database.
+
+---
+
+### 2. SQLAlchemy 2.0 Async ORM
+
+1. **Technical Concept:** Asynchronous Object-Relational Mapping using `Mapped[T]` annotations and `AsyncSession`.
+2. **What Was Implemented:** Typed ORM models in `app/models/catalog.py`, `app/models/user.py`, and `app/models/commerce.py`, plus `create_async_engine` in `app/db/session.py`.
+3. **Why It Was Necessary:** FastAPI runs on an async event loop (`uvicorn`). Synchronous DB drivers block the event loop and stall all concurrent requests.
+4. **How It Works Internally:** `aiosqlite` (and `asyncpg` in production) runs DB I/O asynchronously while SQLAlchemy compiles ORM expressions into parameterized SQL statements.
+5. **Why Selected Approach Was Preferred:** Full type safety with `Mapped[]`, SQL injection protection via bound parameters, and portability between SQLite and PostgreSQL.
+6. **Alternatives Considered:** Raw `aiosqlite` SQL strings or synchronous SQLAlchemy with threadpools.
+7. **Advantages & Disadvantages:** Advantage: prevents SQL injection and schema drift. Disadvantage: lazy-loading relationships is disallowed in async mode (`MissingGreenlet`), requiring explicit `selectinload`/`joinedload` queries.
+8. **Potential Failure Scenarios:** Accessing `cart.items` without eager loading raises `MissingGreenlet`.
+9. **Security Implications:** Parameterized queries eliminate classic SQL injection vectors even when user search strings are passed directly into `.ilike()` or `.where()`.
+10. **Practical Example:** `Dish` in `app/models/catalog.py` enforces `CheckConstraint("price > 0")` at the database level so negative prices are rejected even if a service bug occurs.
+
+---
+
+### 3. Database Normalization & Snapshot Integrity
+
+1. **Technical Concept:** Third Normal Form (3NF) separation of catalog entities from transactional snapshots.
+2. **What Was Implemented:** `restaurants` (1) -> `dishes` (N) -> `cart_items` (N), while `order_items` stores `dish_name` and `unit_price` snapshots alongside `dish_id`.
+3. **Why It Was Necessary:** Active carts should reflect live menu prices, whereas placed orders must remain immutable historical records even if a restaurant updates a dish's price or name later.
+4. **How It Works Internally:** `CartItem` only stores `dish_id` and `quantity`; `Cart` totals are always computed dynamically from `Dish.price`. When an order is placed, `OrderItem` copies `dish.name` and `dish.price`.
+5. **Why Selected Approach Was Preferred:** Prevents both stale cart prices and retroactive corruption of past order receipts.
+6. **Alternatives Considered:** Storing prices on `CartItem` (risks stale/manipulated prices) or referencing `Dish.price` for past `OrderItem`s (corrupts order history).
+7. **Advantages & Disadvantages:** Advantage: accurate accounting and dynamic pricing. Disadvantage: slight intentional denormalization on `order_items`.
+8. **Potential Failure Scenarios:** Deleting a `Dish` referenced by an `OrderItem`—mitigated via `ondelete="RESTRICT"` on `OrderItem.dish_id`.
+9. **Security Implications:** Prevents client-side price tampering because `CartItem` never accepts a user-supplied price.
+10. **Practical Example:** `OrderItem` in `app/models/commerce.py` defines `dish_name` and `unit_price` with `CheckConstraint("unit_price > 0")`.
+
+---
+
+### 4. Alembic Migrations
+
+1. **Technical Concept:** Version-controlled, reversible database schema evolution.
+2. **What Was Implemented:** `alembic.ini`, `alembic/env.py` (configured for async SQLAlchemy and `app.core.config.get_settings().database_url`), and the initial schema migration.
+3. **Why It Was Necessary:** `Base.metadata.create_all()` cannot alter existing tables when columns or constraints change in later sprints.
+4. **How It Works Internally:** Alembic compares `Base.metadata` against the `alembic_version` table in the database and runs incremental `upgrade()` / `downgrade()` scripts.
+5. **Why Selected Approach Was Preferred:** Industry-standard for SQLAlchemy; supports offline SQL generation and online async execution.
+6. **Alternatives Considered:** `Base.metadata.create_all()` only (breaks on schema changes) or hand-written SQL migration files.
+7. **Advantages & Disadvantages:** Advantage: reproducible schema state across dev, CI, and production. Disadvantage: requires care when altering SQLite constraints (`render_as_batch=True` if needed).
+8. **Potential Failure Scenarios:** Forgetting to import a new model in `app/models/__init__.py` causes `alembic revision --autogenerate` to miss the table.
+9. **Security Implications:** Ensures production databases receive new `CHECK`, `UNIQUE`, and `FOREIGN KEY` constraints reliably.
+10. **Practical Example:** `alembic/env.py` imports `from app.models import *` so all 8 tables are registered on `Base.metadata`.
+
+---
+
+### 5. Configuration Management (`pydantic-settings`)
+
+1. **Technical Concept:** Typed, environment-variable-driven configuration with fail-fast validation.
+2. **What Was Implemented:** `Settings` class in `app/core/config.py` and `.env.example` template.
+3. **Why It Was Necessary:** Secrets, database URLs, and environment flags must never be hardcoded in source code or committed to Git.
+4. **How It Works Internally:** `BaseSettings` reads OS environment variables first, falls back to `.env`, coerces types (`int`, `Path`, `Literal`), and caches the instance via `@lru_cache`.
+5. **Why Selected Approach Was Preferred:** Catches missing or malformed configuration at startup rather than at runtime.
+6. **Alternatives Considered:** Raw `os.getenv()` calls scattered across modules.
+7. **Advantages & Disadvantages:** Advantage: single typed source of truth. Disadvantage: `@lru_cache` requires `get_settings.cache_clear()` if env vars are mutated mid-test.
+8. **Potential Failure Scenarios:** Committing `.env` with real API keys—prevented by `.gitignore`.
+9. **Security Implications:** Keeps JWT signing keys and LLM API keys out of version control.
+10. **Practical Example:** `HIGH_VALUE_ORDER_THRESHOLD=2000` is defined as a configurable setting in `Settings`, avoiding magic numbers in business logic.
+
+---
+
+### 6. JWT Authentication & `bcrypt` Password Hashing
+
+1. **Technical Concept:** Stateless bearer token authentication using signed JSON Web Tokens (`PyJWT`) paired with adaptive salted password hashing (`bcrypt`).
+2. **What Was Implemented:** `hash_password`, `verify_password`, `create_access_token`, and `decode_access_token` in `app/core/security.py`, plus `AuthService` in `app/services/auth_service.py` and `get_current_user` in `app/api/deps.py`.
+3. **Why It Was Necessary:** The API must verify user identity on every protected request without storing session state in memory, and user passwords must never be stored in plaintext or fast-hash formats (MD5/SHA256).
+4. **How It Works Internally:** `bcrypt.hashpw` generates a random per-user salt and applies an expensive key-derivation function. `jwt.encode` signs `{sub, iat, exp, jti}` using HMAC-SHA256 (`HS256`) and `settings.jwt_secret_key`; `jwt.decode` enforces signature validity and `exp`/`iat`/`sub` presence.
+5. **Why Selected Approach Was Preferred:** First-party JWT (`ADR-003`) requires zero external SaaS dependencies, works offline in `pytest` and Docker, and integrates directly with `users` profiles.
+6. **Alternatives Considered:** Clerk (hosted SaaS) or server-side opaque session cookies in Redis.
+7. **Advantages & Disadvantages:** Advantage: stateless horizontal scaling and deterministic testing. Disadvantage: individual JWTs cannot be trivially revoked before `exp` without a token blocklist.
+8. **Potential Failure Scenarios:** Using a weak/default `JWT_SECRET_KEY` in production allows token forgery; missing `exp` validation allows indefinite token replay.
+9. **Security Implications:** `UserProfileResponse` explicitly omits `hashed_password`; `decode_access_token` rejects expired or tampered tokens with `401 Unauthorized`.
+10. **Practical Example:** `tests/integration/test_auth.py` verifies both `token_expired` and `invalid_token` (tampered signature) return HTTP `401`.
+
+---
+
+### 7. Authorization & Per-User Data Isolation
+
+1. **Technical Concept:** Enforcing resource ownership checks after authentication (`401` vs `403`).
+2. **What Was Implemented:** `get_user_profile_by_id` in `app/api/auth.py` checks `if current_user.id != user_id: raise AuthorizationError(...)`.
+3. **Why It Was Necessary:** Authentication (`401`) only proves *who* the caller is; authorization (`403`) prevents Insecure Direct Object Reference (IDOR) attacks where User A reads or modifies User B's profile, cart, or orders.
+4. **How It Works Internally:** `get_current_user` resolves the caller's `User` from the JWT `sub` claim, and the endpoint/service verifies ownership before returning data.
+5. **Why Selected Approach Was Preferred:** Explicit ownership checks at the API/service boundary are simple, auditable, and cannot be bypassed by modifying request path parameters.
+6. **Alternatives Considered:** Relying on UUIDs being "hard to guess" (security through obscurity—insufficient).
+7. **Advantages & Disadvantages:** Advantage: eliminates IDOR vulnerabilities. Disadvantage: must be consistently applied to every user-owned resource (`carts`, `orders`, `confirmations`).
+8. **Potential Failure Scenarios:** Forgetting the ownership check on a new endpoint exposes another user's dietary/allergen/address PII.
+9. **Security Implications:** Protects user privacy and prevents cross-user cart/order manipulation.
+10. **Practical Example:** `test_cross_user_access_prevention` in `tests/integration/test_auth.py` confirms User A requesting User B's `/api/v1/auth/users/{user_b_id}` receives `403 Forbidden`.
+
+---
+
+### 8. Evaluation Token Contract (`POST /api/eval/token`)
+
+1. **Technical Concept:** Automated evaluation harness provisioning endpoint gated by environment configuration.
+2. **What Was Implemented:** `POST /api/eval/token` in `app/api/auth.py` backed by `AuthService.create_eval_user_and_token`.
+3. **Why It Was Necessary:** Competition evaluation scripts need to spin up fresh isolated users with arbitrary `diet`, `allergens`, `city`, `address`, and `budget` profiles and receive a genuine JWT without manual registration steps.
+4. **How It Works Internally:** Generates a unique email (`eval-<uuid>@eval.twiggy.local`), hashes a cryptographic random secret, persists the full `User` row, and mints a real JWT via `create_access_token(user.id)` that passes `get_current_user`.
+5. **Why Selected Approach Was Preferred:** Exercises the exact same database persistence and JWT verification path as real users—no mocked auth bypass.
+6. **Alternatives Considered:** Hardcoding a static "eval user" or bypassing JWT validation in eval mode (both violate strict security and no-hardcoding rules).
+7. **Advantages & Disadvantages:** Advantage: zero auth bypasses; each eval run is isolated. Disadvantage: must be disabled in production (`settings.environment == "production"` or `ENABLE_EVAL_ENDPOINT=false`).
+8. **Potential Failure Scenarios:** Leaving `/api/eval/token` enabled in production would allow unauthenticated user creation.
+9. **Security Implications:** Explicitly guarded by `if not settings.enable_eval_endpoint or settings.environment == "production": raise AuthorizationError(...)`.
+10. **Practical Example:** `tests/integration/test_eval_token.py` tests all 4 diets (`veg`, `egg`, `nonveg`, `jain`), verifies DB persistence of `address`/`budget`, and calls `GET /api/v1/auth/me` with the issued token.
+
+---
+
+### 9. API-Boundary Contract Normalization & Database Portability
+
+1. **Technical Concept:** Canonicalizing external API contract values at the Pydantic boundary while preserving compatibility with underlying dataset schemas and multi-dialect database URLs.
+2. **What Was Implemented:** `normalize_diet()` and `ALLOWED_DISH_VEG_TYPES_BY_DIET` in `app/schemas/auth.py` (mapping `"egg"` -> `"eggetarian"` while supporting `veg`, `jain`, `eggetarian`, `nonveg`), plus `normalize_database_url()` in `app/db/session.py` and `alembic/env.py` (mapping `postgres://` / `postgresql://` -> `postgresql+asyncpg://`).
+3. **Why It Was Necessary:** External evaluation contracts use `"eggetarian"` while `dishes.json` uses `veg_type="egg"`, and cloud PostgreSQL providers often inject `postgres://` or `postgresql://` URLs without `+asyncpg`.
+4. **How It Works Internally:** Pydantic `field_validator(..., mode="before")` normalizes incoming and outgoing `diet` strings deterministically; `create_engine_from_url()` configures SQLite (`check_same_thread=False`, `PRAGMA foreign_keys=ON`) or PostgreSQL (`pool_pre_ping=True`) through one unified factory.
+5. **Why Selected Approach Was Preferred:** Keeps internal `User.diet` storage consistent without duplicating database engines or rejecting valid external contract values.
+6. **Alternatives Considered:** Rejecting `"egg"` at the API boundary or maintaining separate SQLite vs. PostgreSQL engine modules.
+7. **Advantages & Disadvantages:** Advantage: single database engine factory and clean contract compatibility. Disadvantage: requires documenting the `"eggetarian"` <-> `{"veg", "egg"}` mapping for Sprint 2 catalog filtering.
+8. **Potential Failure Scenarios:** Forgetting to map `"eggetarian"` to `{"veg", "egg"}` in Sprint 2 dish queries would exclude egg dishes for eggetarians—prevented by centralizing `ALLOWED_DISH_VEG_TYPES_BY_DIET`.
+9. **Security Implications:** Strict allowlist validation (`DIET_ALIASES`) rejects unexpected strings with `422 Unprocessable Entity`.
+10. **Practical Example:** `test_diet_boundary_normalization_and_dish_mapping` and `test_postgresql_database_url_compatibility` verify both behaviors end-to-end.
+

@@ -1,0 +1,63 @@
+"""FastAPI application entrypoint for Twiggy Genie."""
+
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.auth import auth_router, eval_router
+from app.core.config import get_settings
+from app.core.exceptions import TwiggyGenieError
+from app.core.logging import configure_logging, get_logger
+from app.db.session import get_db
+
+settings = get_settings()
+configure_logging(settings.log_level)
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application startup and shutdown lifecycle."""
+    logger.info("app_starting", app_name=settings.app_name, environment=settings.environment)
+    yield
+    logger.info("app_shutting_down", app_name=settings.app_name)
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    application = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        lifespan=lifespan,
+    )
+
+    @application.exception_handler(TwiggyGenieError)
+    async def domain_exception_handler(
+        request: Request, exc: TwiggyGenieError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": {"code": exc.code, "message": exc.message}},
+        )
+
+    application.include_router(auth_router)
+    application.include_router(eval_router)
+
+    @application.get("/health", tags=["system"])
+    async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+        """Verify service and database connectivity dynamically."""
+        await db.execute(text("SELECT 1"))
+        return {
+            "status": "healthy",
+            "database": "connected",
+            "version": settings.app_version,
+        }
+
+    return application
+
+
+app = create_app()
+

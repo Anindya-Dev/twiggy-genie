@@ -1,0 +1,31 @@
+# Architecture Overview
+
+## System Style: Modular Monolith
+
+Twiggy Genie is organized as a modular monolith with strict layer boundaries:
+
+```text
+app/
+├── core/       # Configuration (pydantic-settings), structured logging, exceptions
+├── db/         # Async SQLAlchemy engine, session dependency, idempotent seeder
+├── models/     # Normalized ORM models (Catalog, User, Cart, Order, Confirmation)
+├── schemas/    # Pydantic v2 API contracts (Sprint 2+)
+├── services/   # Shared business logic for REST, MCP, and AI Agent (Sprint 2+)
+├── api/        # FastAPI HTTP/SSE routers (Sprint 2+)
+├── mcp/        # MCP Streamable HTTP server (Sprint 4)
+└── agent/      # LLM orchestration and prompt-injection defense (Sprint 4)
+```
+
+## Database Schema (Sprint 1)
+
+| Table | Purpose | Key Constraints |
+|---|---|---|
+| `restaurants` | 120 seeded restaurants (`R001`–`R120`) | `price_band` in 1..4, `rating` in 0..5 |
+| `dishes` | 3,000 seeded dishes (`D0001`–`D3000`) | FK to `restaurants.id`, `price > 0`, `prep_minutes > 0`, `spice_level` in 1..5 |
+| `users` | Registered users and dietary/allergen profiles | Unique `email` |
+| `carts` | One active cart per user | Unique `user_id`, `version` for optimistic concurrency |
+| `cart_items` | Line items inside a cart | Unique `(cart_id, dish_id)`, `quantity > 0` |
+| `orders` | Placed orders with state machine status | Unique `idempotency_key`, `total_amount > 0` |
+| `order_items` | Immutable price/name snapshots at order time | FK to `orders.id` and `dishes.id` |
+| `order_confirmations` | Single-use expiring confirmation tokens | Bound to `cart_snapshot_hash`, `expires_at`, `is_used` |
+
