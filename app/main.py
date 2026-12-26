@@ -8,6 +8,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import auth_router, eval_router
+from app.api.cart import cart_router
+from app.api.catalog import catalog_router
+from app.api.orders import orders_router
 from app.core.config import get_settings
 from app.core.exceptions import TwiggyGenieError
 from app.core.logging import configure_logging, get_logger
@@ -45,6 +48,9 @@ def create_app() -> FastAPI:
 
     application.include_router(auth_router)
     application.include_router(eval_router)
+    application.include_router(catalog_router)
+    application.include_router(cart_router)
+    application.include_router(orders_router)
 
     @application.get("/health", tags=["system"])
     async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:

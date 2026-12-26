@@ -9,9 +9,9 @@ app/
 ├── core/       # Configuration (pydantic-settings), structured logging, exceptions
 ├── db/         # Async SQLAlchemy engine, session dependency, idempotent seeder
 ├── models/     # Normalized ORM models (Catalog, User, Cart, Order, Confirmation)
-├── schemas/    # Pydantic v2 API contracts (Sprint 2+)
-├── services/   # Shared business logic for REST, MCP, and AI Agent (Sprint 2+)
-├── api/        # FastAPI HTTP/SSE routers (Sprint 2+)
+├── schemas/    # Pydantic v2 API contracts (auth, catalog, commerce)
+├── services/   # Shared business logic (AuthService, CatalogService, CartService, OrderService, ETA)
+├── api/        # FastAPI HTTP routers (/api/v1/auth, /api/eval, /api/v1/restaurants, /api/v1/cart, /api/v1/orders)
 ├── mcp/        # MCP Streamable HTTP server (Sprint 4)
 └── agent/      # LLM orchestration and prompt-injection defense (Sprint 4)
 ```
