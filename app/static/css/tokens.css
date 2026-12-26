@@ -1,0 +1,43 @@
+:root {
+  /* Core Palette */
+  --bg-primary: #090909;
+  --bg-secondary: #111111;
+  --bg-card: #181818;
+  --bg-card-hover: #202020;
+
+  /* Brand Accents */
+  --accent-lime: #B6FF36;
+  --accent-purple: #A970FF;
+  --accent-orange: #FF7A2F;
+  --accent-yellow: #FFD147;
+
+  /* Text */
+  --text-primary: #FFFFFF;
+  --text-secondary: #A0A0A0;
+  --text-on-lime: #090909;
+
+  /* Borders & Surfaces */
+  --border-subtle: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --glow-lime: 0 0 28px rgba(182, 255, 54, 0.18);
+  --glow-purple: 0 0 28px rgba(169, 112, 255, 0.22);
+
+  /* Typography */
+  --font-display: "Space Grotesk", "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Fluid Type Scale */
+  --text-hero: clamp(1.85rem, 3.6vw, 3.15rem);
+  --text-h2: clamp(1.2rem, 2vw, 1.55rem);
+  --text-h3: clamp(1rem, 1.4vw, 1.2rem);
+  --text-body: clamp(0.92rem, 1vw, 1rem);
+  --text-sm: 0.85rem;
+
+  /* Radii & Spacing */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+  --touch-min: 44px;
+}
+
