@@ -139,3 +139,50 @@ This document records the core engineering concepts implemented in Twiggy Genie,
 9. **Security Implications:** Strict allowlist validation (`DIET_ALIASES`) rejects unexpected strings with `422 Unprocessable Entity`.
 10. **Practical Example:** `test_diet_boundary_normalization_and_dish_mapping` and `test_postgresql_database_url_compatibility` verify both behaviors end-to-end.
 
+---
+
+## Sprint 2: Commerce Engine
+
+### 10. Idempotency Keys in Order Placement
+
+1. **Technical Concept:** Ensuring that retrying the same mutating request (`POST /api/v1/orders`) produces the exact same outcome without creating duplicate orders.
+2. **What Was Implemented:** `Order.idempotency_key` (`unique=True`) and replay handling in `OrderService.place_order()` (`app/services/order_service.py`).
+3. **Why It Was Necessary:** Network timeouts or client/agent retries after a `POST /api/v1/orders` call could otherwise double-charge a user or place two identical orders.
+4. **How It Works Internally:** Before reading the cart, `place_order` queries `Order` by `idempotency_key`. If found for the same `user.id`, it returns the existing `OrderResponse`; if used by a different user, it raises `409 Conflict`.
+5. **Why Selected Approach Was Preferred:** Database `UNIQUE` constraint + pre-check guarantees atomicity even under concurrent retries.
+6. **Alternatives Considered:** In-memory cache of recent keys (lost on restart, fails across workers).
+7. **Advantages & Disadvantages:** Advantage: durable and race-safe. Disadvantage: requires clients/agents to generate a unique key per distinct checkout intent.
+8. **Potential Failure Scenarios:** Reusing the same `idempotency_key` for a *new* cart returns the old order instead of placing a new one—expected idempotent behavior.
+9. **Security Implications:** Checking `existing_order.user_id != user.id` prevents another user from probing or reading someone else's order via key collision.
+10. **Practical Example:** `test_order_placement_idempotency_lifecycle_and_isolation` sends `idem-key-001` twice and verifies the same `order.id` is returned.
+
+---
+
+### 11. Deterministic Order State Machine
+
+1. **Technical Concept:** Finite State Machine (FSM) governing valid order lifecycle transitions.
+2. **What Was Implemented:** `VALID_ORDER_TRANSITIONS` and `NEXT_LIFECYCLE_STAGE` in `app/services/order_service.py` (`PLACED -> CONFIRMED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED`, plus `CANCELLED` only from `PLACED` or `CONFIRMED`).
+3. **Why It Was Necessary:** Orders must never jump arbitrarily (e.g., `DELIVERED -> CANCELLED` or `PREPARING -> CANCELLED`), and simulated lifecycles must follow deterministic, verifiable rules rather than hardcoded responses.
+4. **How It Works Internally:** `advance_order_status()` checks ownership (`403` if mismatched), then validates `target_status in VALID_ORDER_TRANSITIONS[order.status]` or steps to `NEXT_LIFECYCLE_STAGE[order.status]`, raising `409 Conflict` on illegal transitions.
+5. **Why Selected Approach Was Preferred:** Explicit transition map is self-documenting, easy to audit, and prevents invalid state mutations across all entrypoints.
+6. **Alternatives Considered:** Scattered `if/elif` status checks in route handlers.
+7. **Advantages & Disadvantages:** Advantage: single source of truth for lifecycle rules. Disadvantage: requires updating the map if new states (e.g., `REFUNDED`) are added later.
+8. **Potential Failure Scenarios:** Concurrent `advance` calls—will be hardened with optimistic locking/row locks in Sprint 3.
+9. **Security Implications:** Prevents users from cancelling an order after preparation has started or after delivery.
+10. **Practical Example:** `test_order_placement_idempotency_lifecycle_and_isolation` steps through all 4 forward stages and verifies `DELIVERED -> CANCELLED` returns `409`.
+
+---
+
+### 12. Dynamic Delivery ETA (Haversine Travel Time + Prep Time)
+
+1. **Technical Concept:** Computing delivery ETA dynamically from `Dish.prep_minutes` plus great-circle travel time between restaurant and user coordinates.
+2. **What Was Implemented:** `haversine_km()`, `resolve_user_coords()`, `estimate_travel_minutes()`, and `estimate_delivery_eta()` in `app/services/eta_service.py`.
+3. **Why It Was Necessary:** Dataset specification defines `Delivery ETA = prep_minutes + travel time from restaurant lat/lng to user address`.
+4. **How It Works Internally:** Uses the Haversine formula (`R = 6371 km`) and an urban courier speed (`22 km/h`) + `5` min dispatch buffer, falling back to city-center coordinates when `user.lat`/`user.lng` are unset.
+5. **Why Selected Approach Was Preferred:** Deterministic, zero external Maps API dependency, and fast to compute in-memory.
+6. **Alternatives Considered:** Calling Google Maps Distance Matrix API (adds latency, cost, and network flakiness in tests).
+7. **Advantages & Disadvantages:** Advantage: deterministic and testable. Disadvantage: straight-line Haversine approximates road distance.
+8. **Potential Failure Scenarios:** Missing user `lat`/`lng`—handled gracefully via `CITY_CENTER_COORDS` fallback.
+9. **Security Implications:** None; coordinates are validated floats.
+10. **Practical Example:** `tests/unit/test_eta_service.py` verifies `estimate_delivery_eta(10, ...)` equals `10 + travel_minutes`.
+
