@@ -11,9 +11,9 @@ app/
 ├── models/     # Normalized ORM models (Catalog, User, Cart, Order, Confirmation)
 ├── schemas/    # Pydantic v2 API contracts (auth, catalog, commerce)
 ├── services/   # Shared business logic (AuthService, CatalogService, CartService, OrderService, ETA)
-├── api/        # FastAPI HTTP routers (/api/v1/auth, /api/eval, /api/v1/restaurants, /api/v1/cart, /api/v1/orders)
-├── mcp/        # MCP Streamable HTTP server (Sprint 4)
-└── agent/      # LLM orchestration and prompt-injection defense (Sprint 4)
+├── api/        # FastAPI HTTP/SSE routers (/api/v1/auth, /api/eval, /api/v1/restaurants, /api/v1/cart, /api/v1/orders, /api/v1/agent)
+├── mcp/        # MCP Streamable HTTP server (POST /mcp) wrapping app/services/
+└── agent/      # Agent orchestration, SSE streaming, and prompt-injection sanitizer
 ```
 
 ## Database Schema (Sprint 1)
