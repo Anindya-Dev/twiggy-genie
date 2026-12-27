@@ -128,10 +128,10 @@ function renderAgentActivity(activity, chatMessages, isStreaming = false, genieP
 
   const hasContent = activity.length > 0 || chatMessages.length > 0;
   if (reopenBtn) {
-    reopenBtn.classList.toggle("hidden", !hasContent || geniePanelOpen);
+    reopenBtn.classList.toggle("hidden", geniePanelOpen);
   }
 
-  if (!hasContent || !geniePanelOpen) {
+  if (!geniePanelOpen) {
     section.classList.add("hidden");
     shell?.classList.remove("has-genie-panel");
     return;
@@ -140,6 +140,16 @@ function renderAgentActivity(activity, chatMessages, isStreaming = false, genieP
   section.classList.remove("hidden");
   shell?.classList.add("has-genie-panel");
   log.replaceChildren();
+
+  if (!hasContent) {
+    const empty = el("div", "empty-state", "Ask Twiggy Genie above to see live SSE tool execution here.");
+    log.appendChild(empty);
+    if (badge) {
+      badge.textContent = "Ready";
+      badge.className = "status-badge green";
+    }
+    return;
+  }
 
   if (liveDot) {
     liveDot.classList.toggle("is-pulsing", Boolean(isStreaming));
@@ -338,9 +348,7 @@ function handleNavigation(view) {
   } else if (view === "chat") {
     ordersSec?.classList.add("hidden");
     homeGroup?.classList.remove("hidden");
-    if (getState().agentActivity.length || getState().chatMessages.length) {
-      setState({ geniePanelOpen: true });
-    }
+    setState({ geniePanelOpen: true });
     document.getElementById("hero-search-input")?.focus();
   } else {
     ordersSec?.classList.add("hidden");
