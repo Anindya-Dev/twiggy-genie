@@ -54,6 +54,7 @@ export async function streamAgentChat(message, callbacks = {}) {
   setState({
     chatMessages: [...chatMessages, userMsg],
     agentActivity: [{ stage: "connecting", label: "Sending request to Genie..." }],
+    geniePanelOpen: true,
     isStreaming: true,
     lastError: null,
   });

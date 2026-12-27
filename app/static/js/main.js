@@ -117,18 +117,23 @@ function formatToolStep(step) {
   return { title: raw, code: step.stage === "error" ? "ERR" : "SSE" };
 }
 
-function renderAgentActivity(activity, chatMessages, isStreaming = false) {
+function renderAgentActivity(activity, chatMessages, isStreaming = false, geniePanelOpen = false) {
   const shell = document.getElementById("app-shell");
   const section = document.getElementById("genie-activity-section");
   const log = document.getElementById("agent-activity-log");
   const badge = document.getElementById("genie-sse-badge");
   const liveDot = document.getElementById("genie-live-dot");
+  const reopenBtn = document.getElementById("open-genie-panel-btn");
   if (!log || !section) return;
 
-  if (!activity.length && !chatMessages.length) {
+  const hasContent = activity.length > 0 || chatMessages.length > 0;
+  if (reopenBtn) {
+    reopenBtn.classList.toggle("hidden", !hasContent || geniePanelOpen);
+  }
+
+  if (!hasContent || !geniePanelOpen) {
     section.classList.add("hidden");
     shell?.classList.remove("has-genie-panel");
-    log.replaceChildren();
     return;
   }
 
@@ -333,6 +338,9 @@ function handleNavigation(view) {
   } else if (view === "chat") {
     ordersSec?.classList.add("hidden");
     homeGroup?.classList.remove("hidden");
+    if (getState().agentActivity.length || getState().chatMessages.length) {
+      setState({ geniePanelOpen: true });
+    }
     document.getElementById("hero-search-input")?.focus();
   } else {
     ordersSec?.classList.add("hidden");
@@ -355,7 +363,7 @@ subscribe((s) => {
     },
   });
   renderGeniePicks(s.geniePicks, s.user);
-  renderAgentActivity(s.agentActivity, s.chatMessages, s.isStreaming);
+  renderAgentActivity(s.agentActivity, s.chatMessages, s.isStreaming, s.geniePanelOpen);
   renderProfileIndicators(s.user);
   renderCityPills(s.city);
   renderCartDrawer();
@@ -379,7 +387,11 @@ async function bootstrap() {
   }
 
   document.getElementById("close-genie-panel-btn")?.addEventListener("click", () => {
-    setState({ agentActivity: [], chatMessages: [] });
+    setState({ geniePanelOpen: false });
+  });
+
+  document.getElementById("open-genie-panel-btn")?.addEventListener("click", () => {
+    setState({ geniePanelOpen: true });
   });
 
   for (const pill of document.querySelectorAll(".category-pill")) {

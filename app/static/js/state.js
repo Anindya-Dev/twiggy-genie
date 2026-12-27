@@ -48,6 +48,7 @@ const initialState = {
   allowManualOrderAdvance: false,
   chatMessages: [],
   agentActivity: [],
+  geniePanelOpen: false,
   isStreaming: false,
   lastError: null,
 };
