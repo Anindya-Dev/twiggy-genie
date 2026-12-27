@@ -297,3 +297,16 @@ This document records the core engineering concepts implemented in Twiggy Genie,
 9. **Security Implications:** Non-root container, `.dockerignore` excludes `.env`/`.git`/`.venv`/`.db`, and mandatory strong `JWT_SECRET_KEY`.
 10. **Practical Example:** `tests/unit/test_production_config.py` verifies `validate_production_security()` rejects default/short secrets in production.
 
+
+### 20. White/Light Food-Commerce Redesign, ES Module Singleton Identity & Profile Separation
+
+1. **Technical Concept:** Separating identity onboarding from preference configuration (`PATCH /api/v1/auth/me`), preventing ES Module instance splitting via clean import specifiers + `no-cache` Service Worker headers, and implementing zero-extra-query `limit + 1` pagination.
+2. **What Was Implemented:** Complete light food-commerce redesign (`#F8F8F6` / `#FFFFFF` / `#FF5A1F` / `#15803D`) across `tokens.css`, `layout.css`, `components.css`, `index.html`, `offline.html`, `manifest.json`, `sw.js` (`twiggy-genie-shell-v10`), dish SVGs, and JS components; `PATCH /api/v1/auth/me` (`UpdateProfileRequest` + `AuthService.update_profile()`); and `limit + 1` pagination in `restaurants.js`.
+3. **Why It Was Necessary:** Requiring diet/allergen/city/budget during initial account registration created onboarding friction, while cache-busting `?v=N` query parameters on subset ES module imports caused the browser to instantiate two separate `state.js` singletons.
+4. **How It Works Internally:** Registration requires only `full_name`, `email`, and `password`, while `profileModal.js` edits preferences in-app via `PATCH /api/v1/auth/me`. `app/main.py` serves `/sw.js` with `Cache-Control: no-cache, no-store, must-revalidate` so browsers always detect new shell versions without `?v=` import strings. `restaurants.js` requests `limit = PAGE_SIZE + 1` (`7`) rows to determine `hasNext` without a separate `SELECT COUNT(*)`.
+5. **Why Selected Approach Was Preferred:** Preserves strict JWT `current_user` ownership on profile updates, maintains a single reactive `state` object across all ES modules, and avoids `COUNT(*)` overhead on paginated queries.
+6. **Alternatives Considered:** Separate `COUNT(*)` endpoint or client-side caching of all 120 restaurants (rejected to keep pagination server-driven and avoid stale client state).
+7. **Advantages & Disadvantages:** Advantage: fast onboarding, clean mobile-first UX, deterministic module state. Disadvantage: `limit + 1` does not display total page count (`Page X of Y`), only `Previous` / `Page X` / `Next`.
+8. **Potential Failure Scenarios:** Stale Service Worker caching old JS modules—mitigated by `no-cache` on `/sw.js` and scoped `twiggy-genie-*` cache cleanup on `activate`.
+9. **Security Implications:** `PATCH /api/v1/auth/me` derives `user_id` exclusively from the validated JWT (`get_current_user`), never from request body parameters, and normalizes `diet` through `normalize_diet()`.
+10. **Practical Example:** `tests/integration/test_auth.py::test_update_my_profile_persists_preferences` verifies preference persistence, and `scratch/run_final_loop_qa.py` verified `0` uncaught JS exceptions, `0` leaked API caches in `twiggy-genie-shell-v10`, and `0` horizontal overflow across `320px`, `390px`, `768px`, `1024px`, and `1440px`.

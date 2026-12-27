@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AuthenticationError, ConflictError, NotFoundError
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.user import User
-from app.schemas.auth import EvalTokenRequest, RegisterRequest
+from app.schemas.auth import EvalTokenRequest, RegisterRequest, UpdateProfileRequest
 
 
 def _normalize_allergens(allergens: list[str]) -> list[str]:
@@ -95,4 +95,28 @@ class AuthService:
         user = await db.get(User, user_id)
         if user is None:
             raise NotFoundError("User not found", code="user_not_found")
+        return user
+
+    @staticmethod
+    async def update_profile(
+        db: AsyncSession,
+        user: User,
+        payload: UpdateProfileRequest,
+    ) -> User:
+        """Update the authenticated user's dietary, allergen, city, address, and budget."""
+        if payload.diet is not None:
+            user.diet = payload.diet
+        if payload.allergens is not None:
+            user.allergens = _normalize_allergens(payload.allergens)
+        if payload.city is not None:
+            user.city = payload.city.strip()
+        if payload.address is not None:
+            user.address = payload.address.strip()
+        if payload.clear_budget:
+            user.budget = None
+        elif payload.budget is not None:
+            user.budget = payload.budget
+
+        await db.commit()
+        await db.refresh(user)
         return user

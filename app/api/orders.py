@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
+from app.core.exceptions import AuthorizationError
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.commerce import (
@@ -72,7 +74,9 @@ async def advance_order(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> OrderResponse:
-    """Advance an order deterministically along its lifecycle state machine."""
+    """Advance an order deterministically along its lifecycle state machine (dev/test only)."""
+    if get_settings().environment == "production":
+        raise AuthorizationError("Manual order status advancement is disabled in production")
     target = payload.target_status if payload else None
     return await OrderService.advance_order_status(
         db=db,

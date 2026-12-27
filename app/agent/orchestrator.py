@@ -1,6 +1,8 @@
 """AI Agent orchestrator backed by shared commerce services and prompt-injection defense."""
 
+import asyncio
 from collections.abc import AsyncGenerator
+from difflib import SequenceMatcher
 import json
 import re
 from typing import Any
@@ -8,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.llm_client import GroqFallbackError, run_groq_tool_loop
 from app.agent.sanitizer import contains_prompt_injection, sanitize_untrusted_text
 from app.core.exceptions import TwiggyGenieError
 from app.models.user import User
@@ -72,12 +75,36 @@ def _extract_constraints(text: str) -> dict[str, Any]:
     min_spice: int | None = 3 if "spicy" in lower else None
     max_spice: int | None = 2 if any(w in lower for w in ("light", "mild", "not spicy")) else None
 
+    requested_veg_type: str | None = None
+    if re.search(r"\bnon[\s-]?veg\b", lower):
+        requested_veg_type = "nonveg"
+    elif re.search(r"\b(?:eggetarian|egg)\b", lower):
+        requested_veg_type = "egg"
+    elif re.search(r"\bjain\b", lower):
+        requested_veg_type = "jain"
+    elif re.search(r"\b(?:vegetarian|veg)\b", lower):
+        requested_veg_type = "veg"
+
+    # Extract dish/ingredient exclusion phrases (e.g. "except X", "other than X", "X leaving it")
+    excluded_phrases: list[str] = []
+    for m in re.finditer(
+        r"\b(?:except|skip|other than|instead of|besides|minus|excluding|leave|leaving)\s+([a-z]+(?:\s+[a-z]+)?)",
+        lower,
+    ):
+        phrase = m.group(1).strip()
+        if phrase not in ("it", "this", "that", "one", "them"):
+            excluded_phrases.append(phrase)
+    for m in re.finditer(r"([a-z]+(?:\s+[a-z]+)?)\s+(?:leaving it|aside|excluded)\b", lower):
+        excluded_phrases.append(m.group(1).strip())
+
     return {
         "max_price": max_price,
         "max_eta": max_eta,
         "quantity": quantity,
         "min_spice": min_spice,
         "max_spice": max_spice,
+        "requested_veg_type": requested_veg_type,
+        "excluded_phrases": excluded_phrases,
     }
 
 
@@ -120,7 +147,24 @@ class AgentOrchestrator:
         user: User,
         message: str,
     ) -> AgentChatResponse:
-        """Process a user request using database-backed tools and policy enforcement."""
+        """Use Groq LLM tool-calling when configured, with deterministic fallback."""
+        try:
+            llm_result = await run_groq_tool_loop(db=db, user=user, message=message)
+            return AgentChatResponse(**llm_result)
+        except GroqFallbackError:
+            return await AgentOrchestrator._handle_deterministic(
+                db=db,
+                user=user,
+                message=message,
+            )
+
+    @staticmethod
+    async def _handle_deterministic(
+        db: AsyncSession,
+        user: User,
+        message: str,
+    ) -> AgentChatResponse:
+        """Process a user request deterministically using database-backed tools and policy enforcement."""
         tool_calls: list[str] = []
         constraints = _extract_constraints(message)
 
@@ -146,7 +190,7 @@ class AgentOrchestrator:
             user=user,
             city=user.city,
             is_open=True,
-            limit=30,
+            limit=50,
         )
         tool_calls.append("search_restaurants")
 
@@ -156,10 +200,66 @@ class AgentOrchestrator:
         for r in restaurants:
             r.description = sanitize_untrusted_text(r.description)
 
-        # If a specific restaurant name is mentioned in the prompt, prioritize it
         lower_msg = message.lower()
+
+        # Strip negated/excluded terms (e.g. "no peanuts", "without dairy", "X leaving it", "except X")
+        # so excluded allergens or dishes are never treated as desired dish search tokens.
+        token_source = re.sub(r"\b(?:no|without|avoid|free of)\s+[a-z]+\b", " ", lower_msg)
+        token_source = re.sub(r"\b[a-z]+[-\s]free\b", " ", token_source)
+        for ex in constraints.get("excluded_phrases", []):
+            token_source = token_source.replace(ex, " ")
+
+        # Extract meaningful dish/cuisine search tokens (excluding filler & constraint words)
+        stop_words = {
+            "order", "find", "search", "show", "get", "want", "need", "craving", "looking",
+            "eat", "have", "has", "some", "something", "anything", "recommend", "best",
+            "good", "nice", "please", "with", "without", "from", "that", "this", "for",
+            "the", "and", "under", "below", "above", "over", "less", "than", "within",
+            "max", "min", "mins", "minutes", "arrives", "fast", "quick", "whatever",
+            "they", "veg", "vegetarian", "nonveg", "non", "jain", "eggetarian", "egg",
+            "spicy", "mild", "light", "lunch", "dinner", "breakfast", "meal", "food",
+            "dish", "dishes", "restaurant", "restaurants", "option", "options",
+            "office", "home", "near", "nearby", "today", "rupees", "deliver", "delivery",
+            "available", "availability", "open", "now", "menu", "item", "items",
+            "serve", "serves", "serving", "offer", "offers", "tasty", "delicious",
+            "fresh", "cheap", "affordable", "budget", "price", "cost", "tonight",
+            "evening", "morning", "afternoon", "can", "you", "any", "all", "tell",
+            "check", "try", "here", "there", "could", "would", "like", "love",
+            "leaving", "leave", "except", "skip", "other", "than", "instead", "besides",
+            "another", "else", "different",
+            "what", "which", "where", "when", "who", "whom", "whose", "why", "how",
+            "are", "was", "were", "been", "being", "does", "did", "doing", "will",
+            "should", "may", "might", "must", "shall", "these", "those", "them",
+            "their", "your", "our", "its", "deliverable", "fastest", "cheapest",
+            "lowest", "highest", "popular", "trending", "recommended", "suggest",
+            "list", "pick", "choose", "select", "type", "kind", "style",
+        }
+        raw_tokens = [
+            t for t in re.findall(r"[a-z]+", token_source)
+            if len(t) >= 3 and t not in stop_words
+        ]
+        # Drop near-exact typos of stop words (e.g. "somthing" -> "something")
+        tokens = [
+            t for t in raw_tokens
+            if not any(
+                abs(len(t) - len(sw)) <= 2 and SequenceMatcher(None, t, sw).ratio() >= 0.85
+                for sw in stop_words
+            )
+        ]
+
+        # Prioritize explicitly named restaurants first, then cuisine/name token matches
         prioritized = [r for r in restaurants if r.name.lower() in lower_msg]
-        ordered_restaurants = prioritized + [r for r in restaurants if r not in prioritized]
+        cuisine_or_name_matched = [
+            r for r in restaurants
+            if r not in prioritized
+            and tokens
+            and any(tok in r.cuisine.lower() or tok in r.name.lower() for tok in tokens)
+        ]
+        remaining = [
+            r for r in restaurants
+            if r not in prioritized and r not in cuisine_or_name_matched
+        ]
+        ordered_restaurants = prioritized + cuisine_or_name_matched + remaining
 
         effective_max_price = constraints["max_price"]
         if user.budget is not None and constraints["quantity"] == 1:
@@ -171,17 +271,9 @@ class AgentOrchestrator:
 
         chosen_dish = None
         chosen_restaurant = None
-
-        # Extract meaningful dish search tokens (excluding stop words)
-        stop_words = {
-            "order", "something", "under", "that", "arrives", "minutes", "with", "without",
-            "please", "want", "give", "some", "from", "whatever", "they", "recommend",
-            "vegetarian", "jain", "spicy", "light", "lunch", "dinner", "office", "for", "the",
-        }
-        tokens = [
-            t for t in re.findall(r"[a-z]+", lower_msg)
-            if len(t) >= 4 and t not in stop_words
-        ]
+        best_score = -1
+        cuisine_fallback_dish = None
+        cuisine_fallback_restaurant = None
 
         for restaurant in ordered_restaurants:
             menu = await CatalogService.get_menu(
@@ -196,23 +288,73 @@ class AgentOrchestrator:
             )
             tool_calls.append(f"get_menu:{restaurant.id}")
             candidates = menu.dishes
+            excluded_phrases = constraints.get("excluded_phrases", [])
+            if excluded_phrases:
+                candidates = [
+                    d for d in candidates
+                    if not any(ex in d.name.lower() for ex in excluded_phrases)
+                ]
+
+            req_veg = constraints.get("requested_veg_type")
+            if req_veg == "nonveg":
+                candidates = [d for d in candidates if d.veg_type == "nonveg"]
+            elif req_veg == "egg":
+                candidates = [d for d in candidates if d.veg_type == "egg"]
+            elif req_veg == "jain":
+                candidates = [d for d in candidates if d.jain_friendly]
+            elif req_veg == "veg":
+                candidates = [d for d in candidates if d.veg_type == "veg"]
+
             if constraints["min_spice"] is not None:
                 spicy_matches = [d for d in candidates if d.spice_level >= constraints["min_spice"]]
                 if spicy_matches:
                     candidates = spicy_matches
 
-            if tokens and not prioritized:
-                token_matches = [
-                    d for d in candidates
-                    if any(tok in d.name.lower() for tok in tokens)
-                ]
-                if token_matches:
-                    candidates = token_matches
+            if not candidates:
+                continue
 
-            if candidates:
+            # If user explicitly named a restaurant or gave no specific food tokens, take first valid dish
+            if prioritized or not tokens:
                 chosen_dish = candidates[0]
                 chosen_restaurant = restaurant
                 break
+
+            # Score every candidate dish against the user's requested tokens (exact + fuzzy typo match)
+            rest_cuisine_lower = restaurant.cuisine.lower()
+            for dish in candidates:
+                name_lower = dish.name.lower()
+                name_words = re.findall(r"[a-z]+", name_lower)
+                score = 0
+                for tok in tokens:
+                    if re.search(rf"\b{re.escape(tok)}\b", name_lower):
+                        score += 10
+                    elif tok in name_lower:
+                        score += 6
+                    elif any(
+                        abs(len(tok) - len(w)) <= 2 and SequenceMatcher(None, tok, w).ratio() >= 0.75
+                        for w in name_words
+                    ):
+                        score += 5
+                if score > 0:
+                    if any(tok in rest_cuisine_lower for tok in tokens):
+                        score += 2
+                    if score > best_score:
+                        best_score = score
+                        chosen_dish = dish
+                        chosen_restaurant = restaurant
+
+            # Track first valid dish from a matching-cuisine restaurant (e.g. "South Indian", "Chinese")
+            if cuisine_fallback_dish is None and any(tok in rest_cuisine_lower for tok in tokens):
+                cuisine_fallback_dish = candidates[0]
+                cuisine_fallback_restaurant = restaurant
+
+            # Stop early once we have a strong whole-word dish name match
+            if best_score >= 10:
+                break
+
+        if chosen_dish is None and cuisine_fallback_dish is not None:
+            chosen_dish = cuisine_fallback_dish
+            chosen_restaurant = cuisine_fallback_restaurant
 
         if chosen_dish is None or chosen_restaurant is None:
             return AgentChatResponse(
@@ -291,10 +433,41 @@ class AgentOrchestrator:
         user: User,
         message: str,
     ) -> AsyncGenerator[str, None]:
-        """Yield Server-Sent Events (SSE) for agent execution steps and final response."""
+        """Yield Server-Sent Events (SSE) for live agent execution steps and final response."""
         yield f"event: status\ndata: {json.dumps({'stage': 'planning'})}\n\n"
-        result = await AgentOrchestrator.handle_message(db=db, user=user, message=message)
-        for tc in result.tool_calls:
-            yield f"event: tool_call\ndata: {json.dumps({'tool': tc})}\n\n"
+        queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+        async def _on_tool(tool_name: str) -> None:
+            await queue.put(tool_name)
+
+        async def _run() -> AgentChatResponse:
+            try:
+                llm_result = await run_groq_tool_loop(
+                    db=db,
+                    user=user,
+                    message=message,
+                    on_tool_call=_on_tool,
+                )
+                return AgentChatResponse(**llm_result)
+            except GroqFallbackError:
+                fallback = await AgentOrchestrator._handle_deterministic(
+                    db=db,
+                    user=user,
+                    message=message,
+                )
+                for tc in fallback.tool_calls:
+                    await queue.put(tc)
+                return fallback
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(_run())
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            yield f"event: tool_call\ndata: {json.dumps({'tool': item})}\n\n"
+
+        result = await task
         yield f"event: message\ndata: {result.model_dump_json()}\n\n"
         yield "event: done\ndata: {}\n\n"

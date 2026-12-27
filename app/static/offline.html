@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#B6FF36" />
+  <meta name="theme-color" content="#FF5A1F" />
   <title>Offline — Twiggy Genie</title>
-  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=10" />
   <style>
     body {
       margin: 0;
@@ -20,16 +20,17 @@
     .offline-card {
       max-width: 440px;
       background: var(--bg-card);
-      border: 2px solid var(--accent-lime);
+      border: 1px solid var(--border-strong);
       border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
       padding: 2rem;
       text-align: center;
     }
     .offline-card h1 { margin: 0 0 0.75rem; font-size: 1.5rem; }
     .offline-card p { color: var(--text-secondary); line-height: 1.5; margin-bottom: 1.5rem; }
     .retry-btn {
-      background: var(--accent-lime);
-      color: #090909;
+      background: var(--accent-primary);
+      color: #FFFFFF;
       border: none;
       border-radius: 999px;
       padding: 0.75rem 1.5rem;
@@ -47,4 +48,3 @@
   </main>
 </body>
 </html>
-

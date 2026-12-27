@@ -48,6 +48,17 @@ export async function fetchMe() {
   return user;
 }
 
+export async function updateProfile(patch) {
+  const { token } = getState();
+  if (!token) return null;
+  const user = await apiRequest("/api/v1/auth/me", {
+    method: "PATCH",
+    body: patch,
+  });
+  setAuthSession(token, user);
+  return user;
+}
+
 export function logout() {
   clearAuthSession();
 }

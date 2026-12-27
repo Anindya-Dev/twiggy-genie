@@ -1,43 +1,48 @@
 :root {
-  /* Core Palette */
-  --bg-primary: #090909;
-  --bg-secondary: #111111;
-  --bg-card: #181818;
-  --bg-card-hover: #202020;
+  /* Light Food-Commerce Palette */
+  --bg-primary: #F8F8F6;
+  --bg-secondary: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-muted: #F1F2F0;
 
-  /* Brand Accents */
-  --accent-lime: #B6FF36;
-  --accent-purple: #A970FF;
-  --accent-orange: #FF7A2F;
-  --accent-yellow: #FFD147;
+  /* Food-Inspired Accents */
+  --accent-primary: #FF5A1F;
+  --accent-primary-soft: #FFF1EB;
+  --accent-green: #15803D;
+  --accent-green-soft: #ECFDF3;
+  --accent-amber: #D97706;
+  --accent-amber-soft: #FEF3C7;
+  --accent-danger: #DC2626;
+  --accent-danger-soft: #FEF2F2;
 
   /* Text */
-  --text-primary: #FFFFFF;
-  --text-secondary: #A0A0A0;
-  --text-on-lime: #090909;
+  --text-primary: #18181B;
+  --text-secondary: #52525B;
+  --text-muted: #71717A;
+  --text-on-accent: #FFFFFF;
 
-  /* Borders & Surfaces */
-  --border-subtle: rgba(255, 255, 255, 0.10);
-  --border-strong: rgba(255, 255, 255, 0.22);
-  --glow-lime: 0 0 28px rgba(182, 255, 54, 0.18);
-  --glow-purple: 0 0 28px rgba(169, 112, 255, 0.22);
+  /* Borders & Soft Shadows */
+  --border-subtle: #EAEAE6;
+  --border-strong: #D6D6D0;
+  --shadow-sm: 0 2px 8px rgba(24, 24, 27, 0.04);
+  --shadow-card: 0 8px 24px rgba(24, 24, 27, 0.06);
+  --shadow-modal: 0 20px 50px rgba(24, 24, 27, 0.14);
 
   /* Typography */
-  --font-display: "Space Grotesk", "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 
   /* Fluid Type Scale */
-  --text-hero: clamp(1.85rem, 3.6vw, 3.15rem);
-  --text-h2: clamp(1.2rem, 2vw, 1.55rem);
-  --text-h3: clamp(1rem, 1.4vw, 1.2rem);
-  --text-body: clamp(0.92rem, 1vw, 1rem);
-  --text-sm: 0.85rem;
+  --text-hero: clamp(1.75rem, 3.2vw, 2.65rem);
+  --text-h2: clamp(1.15rem, 1.8vw, 1.4rem);
+  --text-h3: clamp(0.98rem, 1.3vw, 1.12rem);
+  --text-body: clamp(0.9rem, 1vw, 0.98rem);
+  --text-sm: 0.84rem;
 
-  /* Radii & Spacing */
+  /* Radii & Touch */
   --radius-sm: 10px;
   --radius-md: 16px;
-  --radius-lg: 22px;
+  --radius-lg: 20px;
   --radius-pill: 999px;
   --touch-min: 44px;
 }
-

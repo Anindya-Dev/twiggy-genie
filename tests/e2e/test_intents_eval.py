@@ -149,3 +149,111 @@ async def test_agent_sse_streaming_endpoint(
     assert "event: tool_call" in text
     assert "event: message" in text
     assert "event: done" in text
+
+
+async def test_agent_matches_requested_dish_keyword_without_fallback_mismatch(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Requesting a specific dish like 'biryani' or 'dosa' must select a matching dish, not an unrelated dessert."""
+    await seed_catalog(db_session, Path("twiggy_genie_v1"))
+
+    # Hyderabad has Biryani dishes; Bengaluru has Dosa dishes (and R031 'Biryani Express 31' serves Desserts)
+    for city, keyword in (("Hyderabad", "biryani"), ("Bengaluru", "dosa")):
+        token_resp = await client.post(
+            "/api/eval/token",
+            json={"diet": "veg", "allergens": [], "city": city},
+        )
+        headers = {"Authorization": f"Bearer {token_resp.json()['access_token']}"}
+
+        resp = await client.post(
+            "/api/v1/agent/chat",
+            json={"message": f"order {keyword}"},
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "confirmation_required"
+        assert body["selected_dish_id"] is not None
+        dish = await db_session.get(Dish, body["selected_dish_id"])
+        assert dish is not None
+        assert keyword in dish.name.lower(), f"Expected '{keyword}' in dish name, got '{dish.name}'"
+
+    # Bengaluru has zero biryani dishes in the dataset; must return no_match instead of Rasmalai from R031
+    blr_token = await client.post(
+        "/api/eval/token",
+        json={"diet": "veg", "allergens": [], "city": "Bengaluru"},
+    )
+    blr_headers = {"Authorization": f"Bearer {blr_token.json()['access_token']}"}
+    no_biryani_resp = await client.post(
+        "/api/v1/agent/chat",
+        json={"message": "order biryani"},
+        headers=blr_headers,
+    )
+    assert no_biryani_resp.status_code == 200
+    assert no_biryani_resp.json()["status"] == "no_match"
+    assert no_biryani_resp.json()["selected_dish_id"] is None
+
+    # Conversational availability phrasing ("Find me a non veg food under 200") must select an actual nonveg dish
+    nv_token = await client.post(
+        "/api/eval/token",
+        json={"diet": "nonveg", "allergens": [], "city": "Bengaluru"},
+    )
+    nv_headers = {"Authorization": f"Bearer {nv_token.json()['access_token']}"}
+    nv_resp = await client.post(
+        "/api/v1/agent/chat",
+        json={"message": "Find me a non veg food under 200"},
+        headers=nv_headers,
+    )
+    assert nv_resp.status_code == 200
+    nv_body = nv_resp.json()
+    assert nv_body["status"] == "confirmation_required"
+    assert nv_body["total_amount"] <= 200
+    nv_dish = await db_session.get(Dish, nv_body["selected_dish_id"])
+    assert nv_dish is not None
+    assert nv_dish.veg_type == "nonveg", f"Expected nonveg dish, got {nv_dish.name} ({nv_dish.veg_type})"
+
+    # Excluding a specific dish ("Chettinad Chicken leaving it find me a good non veg dish") must pick a different nonveg dish
+    excl_resp = await client.post(
+        "/api/v1/agent/chat",
+        json={"message": "Chettinad Chicken leaving it find me a good non veg dish"},
+        headers=nv_headers,
+    )
+    assert excl_resp.status_code == 200
+    excl_body = excl_resp.json()
+    assert excl_body["status"] == "confirmation_required"
+    excl_dish = await db_session.get(Dish, excl_body["selected_dish_id"])
+    assert excl_dish is not None
+    assert excl_dish.veg_type == "nonveg"
+    assert "chettinad chicken" not in excl_dish.name.lower()
+
+    # Typo tolerance ("Can you get somthing chiken type") in Bengaluru must match a Chicken dish
+    typo_resp = await client.post(
+        "/api/v1/agent/chat",
+        json={"message": "Can you get somthing chiken type"},
+        headers=nv_headers,
+    )
+    assert typo_resp.status_code == 200
+    typo_body = typo_resp.json()
+    assert typo_body["status"] == "confirmation_required"
+    typo_dish = await db_session.get(Dish, typo_body["selected_dish_id"])
+    assert typo_dish is not None
+    assert "chicken" in typo_dish.name.lower(), f"Expected Chicken dish, got {typo_dish.name}"
+
+    # Typo tolerance ("Can you get somthing cyrry type") in Delhi must match a Curry dish
+    del_token = await client.post(
+        "/api/eval/token",
+        json={"diet": "nonveg", "allergens": [], "city": "Delhi"},
+    )
+    del_headers = {"Authorization": f"Bearer {del_token.json()['access_token']}"}
+    curry_resp = await client.post(
+        "/api/v1/agent/chat",
+        json={"message": "Can you get somthing cyrry type"},
+        headers=del_headers,
+    )
+    assert curry_resp.status_code == 200
+    curry_body = curry_resp.json()
+    assert curry_body["status"] == "confirmation_required"
+    curry_dish = await db_session.get(Dish, curry_body["selected_dish_id"])
+    assert curry_dish is not None
+    assert "curry" in curry_dish.name.lower(), f"Expected Curry dish, got {curry_dish.name}"

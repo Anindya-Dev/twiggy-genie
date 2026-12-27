@@ -153,3 +153,41 @@ async def test_order_placement_idempotency_lifecycle_and_isolation(
     assert illegal.status_code == 409
     assert illegal.json()["error"]["code"] == "invalid_state_transition"
 
+
+
+async def test_manual_order_advance_blocked_in_production(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch,
+) -> None:
+    """Manual POST /orders/{id}/advance must return 403 when ENVIRONMENT=production."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", "x9K!mP2#qR7vL4@nZ8wT5^yB3*cF6&jH1")
+    get_settings.cache_clear()
+    try:
+        await seed_catalog(db_session, Path("twiggy_genie_v1"))
+        token_resp = await client.post(
+            "/api/eval/token",
+            json={"diet": "veg", "allergens": [], "city": "Bengaluru"},
+        )
+        headers = {"Authorization": f"Bearer {token_resp.json()['access_token']}"}
+        await client.post("/api/v1/cart/items", json={"dish_id": "D0018", "quantity": 1}, headers=headers)
+        conf_id = (await client.post("/api/v1/orders/confirm", headers=headers)).json()["confirmation_id"]
+        order_id = (
+            await client.post(
+                "/api/v1/orders",
+                json={"idempotency_key": "prod-block-1", "confirmation_id": conf_id},
+                headers=headers,
+            )
+        ).json()["id"]
+
+        health = await client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["environment"] == "production"
+
+        adv = await client.post(f"/api/v1/orders/{order_id}/advance", headers=headers)
+        assert adv.status_code == 403
+    finally:
+        get_settings.cache_clear()

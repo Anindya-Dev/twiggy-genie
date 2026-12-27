@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 CanonicalDiet = Literal["veg", "jain", "eggetarian", "nonveg"]
 
@@ -85,11 +85,18 @@ class UserProfileResponse(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    """JWT access token response."""
+    """JWT access token response (includes both access_token and token for contract compatibility)."""
 
     access_token: str
+    token: str = ""
     token_type: str = "bearer"
     user: UserProfileResponse
+
+    @model_validator(mode="after")
+    def _populate_token_alias(self) -> "TokenResponse":
+        if not self.token:
+            self.token = self.access_token
+        return self
 
 
 class EvalTokenRequest(BaseModel):
@@ -107,4 +114,22 @@ class EvalTokenRequest(BaseModel):
     @field_validator("diet", mode="before")
     @classmethod
     def _validate_diet(cls, value: str) -> CanonicalDiet:
+        return normalize_diet(value)
+
+
+class UpdateProfileRequest(BaseModel):
+    """Payload for updating the authenticated user's preferences."""
+
+    diet: CanonicalDiet | None = None
+    allergens: list[str] | None = None
+    city: str | None = Field(default=None, min_length=1, max_length=100)
+    address: str | None = Field(default=None, max_length=500)
+    budget: int | None = Field(default=None, gt=0)
+    clear_budget: bool = False
+
+    @field_validator("diet", mode="before")
+    @classmethod
+    def _validate_diet(cls, value: str | None) -> CanonicalDiet | None:
+        if value is None:
+            return None
         return normalize_diet(value)

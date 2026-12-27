@@ -8,10 +8,20 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
 from app.models import *  # noqa: F401, F403
+
+
+@pytest.fixture(autouse=True)
+def _disable_live_groq_in_tests(monkeypatch):
+    """Ensure pytest never makes accidental live Groq HTTP calls unless explicitly mocked/enabled."""
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture

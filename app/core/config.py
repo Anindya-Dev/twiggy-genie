@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60
     enable_eval_endpoint: bool = True
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
 
     def validate_production_security(self) -> None:
         """Fail fast if production is started with an insecure, short, or low-entropy JWT secret."""

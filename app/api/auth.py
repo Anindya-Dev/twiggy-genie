@@ -13,6 +13,7 @@ from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     TokenResponse,
+    UpdateProfileRequest,
     UserProfileResponse,
 )
 from app.services.auth_service import AuthService
@@ -57,6 +58,17 @@ async def get_my_profile(
 ) -> UserProfileResponse:
     """Return the authenticated user's profile."""
     return UserProfileResponse.model_validate(current_user)
+
+
+@auth_router.patch("/me", response_model=UserProfileResponse)
+async def update_my_profile(
+    payload: UpdateProfileRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserProfileResponse:
+    """Update the authenticated user's dietary, allergen, city, address, and budget."""
+    updated = await AuthService.update_profile(db, current_user, payload)
+    return UserProfileResponse.model_validate(updated)
 
 
 @auth_router.get("/users/{user_id}", response_model=UserProfileResponse)

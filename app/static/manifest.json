@@ -1,12 +1,12 @@
 {
   "name": "Twiggy Genie — AI Food Commerce",
   "short_name": "Twiggy Genie",
-  "description": "Dark Neo-Brutalist AI-powered food discovery, dietary-safe ordering, and conversational commerce.",
+  "description": "AI-powered food discovery, dietary-safe ordering, and conversational commerce.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#090909",
-  "theme_color": "#B6FF36",
+  "background_color": "#F8F8F6",
+  "theme_color": "#FF5A1F",
   "orientation": "any",
   "icons": [
     {

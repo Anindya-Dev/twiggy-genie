@@ -117,7 +117,7 @@ function renderCheckoutCard(backdrop, confirmation, onOrderPlaced) {
 
   const placeBtn = document.createElement("button");
   placeBtn.type = "button";
-  placeBtn.className = "btn-lime";
+  placeBtn.className = "btn-primary";
   placeBtn.style.width = "100%";
   placeBtn.textContent = `Place Order (₹${confirmation.total_amount})`;
 

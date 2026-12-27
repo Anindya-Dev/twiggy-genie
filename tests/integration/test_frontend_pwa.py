@@ -15,8 +15,8 @@ async def test_pwa_shell_and_static_assets_served(client: AsyncClient) -> None:
     assert manifest_resp.status_code == 200
     manifest = manifest_resp.json()
     assert manifest["display"] == "standalone"
-    assert manifest["theme_color"] == "#B6FF36"
-    assert manifest["background_color"] == "#090909"
+    assert manifest["theme_color"] == "#FF5A1F"
+    assert manifest["background_color"] == "#F8F8F6"
     icons = manifest["icons"]
     assert any(i["sizes"] == "192x192" and i["type"] == "image/png" for i in icons)
     assert any(i["sizes"] == "512x512" and i["purpose"] == "any" for i in icons)
@@ -24,7 +24,7 @@ async def test_pwa_shell_and_static_assets_served(client: AsyncClient) -> None:
 
     sw_resp = await client.get("/sw.js")
     assert sw_resp.status_code == 200
-    assert "twiggy-genie-shell-v3" in sw_resp.text
+    assert "twiggy-genie-shell-v15" in sw_resp.text
     assert "/api/" in sw_resp.text
     assert "/mcp" in sw_resp.text
     assert "Authorization" in sw_resp.text

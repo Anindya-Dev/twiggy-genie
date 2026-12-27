@@ -29,7 +29,8 @@ async def test_eval_token_supports_exact_competition_diets_and_persists_profile(
     data = response.json()
 
     assert data["token_type"] == "bearer"
-    token = data["access_token"]
+    assert data["token"] == data["access_token"]
+    token = data["token"]
     user_data = data["user"]
 
     decoded = decode_access_token(token)

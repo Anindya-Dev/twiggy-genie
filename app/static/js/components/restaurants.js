@@ -5,13 +5,14 @@
 import { getDishImage } from "./foodMedia.js";
 import { openMenuModal } from "./menuModal.js";
 
-export function renderRestaurantsGrid(restaurants) {
+export function renderRestaurantsGrid(restaurants, pagination = null) {
   const grid = document.getElementById("restaurants-grid");
   const label = document.getElementById("restaurant-count-label");
+  const pager = document.getElementById("restaurants-pagination");
   if (!grid) return;
 
   grid.replaceChildren();
-  if (label) label.textContent = `${restaurants.length} found`;
+  if (label) label.textContent = `${restaurants.length} shown`;
 
   if (!restaurants.length) {
     const empty = document.createElement("div");
@@ -23,10 +24,7 @@ export function renderRestaurantsGrid(restaurants) {
 
   for (const r of restaurants) {
     const card = document.createElement("article");
-    card.className = "surface-card";
-    card.style.display = "flex";
-    card.style.flexDirection = "column";
-    card.style.gap = "0.55rem";
+    card.className = "food-card";
     card.style.cursor = "pointer";
 
     const img = document.createElement("img");
@@ -55,7 +53,7 @@ export function renderRestaurantsGrid(restaurants) {
     row.style.marginTop = "auto";
 
     const badge = document.createElement("span");
-    badge.className = r.is_open ? "status-badge lime" : "status-badge purple";
+    badge.className = r.is_open ? "status-badge green" : "status-badge coral";
     badge.textContent = r.is_open ? "Open Now" : "Closed";
 
     const menuBtn = document.createElement("button");
@@ -71,6 +69,43 @@ export function renderRestaurantsGrid(restaurants) {
     card.append(img, title, meta, row);
     card.addEventListener("click", () => openMenuModal(r.id));
     grid.appendChild(card);
+  }
+
+  if (pager && pagination) {
+    pager.replaceChildren();
+    const totalPages = Math.max(
+      1,
+      Math.ceil((pagination.totalRestaurants || restaurants.length) / (pagination.pageSize || 6))
+    );
+
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "btn-secondary";
+    prevBtn.textContent = "Previous";
+    prevBtn.disabled = pagination.page <= 0;
+    prevBtn.addEventListener("click", () => pagination.onPageChange(pagination.page - 1));
+
+    const numRow = document.createElement("div");
+    numRow.className = "pagination-numbers";
+    for (let i = 0; i < totalPages; i++) {
+      const numBtn = document.createElement("button");
+      numBtn.type = "button";
+      numBtn.className = `page-num-btn${i === pagination.page ? " is-active" : ""}`;
+      numBtn.textContent = String(i + 1);
+      numBtn.setAttribute("aria-label", `Page ${i + 1}`);
+      if (i === pagination.page) numBtn.setAttribute("aria-current", "page");
+      numBtn.addEventListener("click", () => pagination.onPageChange(i));
+      numRow.appendChild(numBtn);
+    }
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "btn-secondary";
+    nextBtn.textContent = "Next";
+    nextBtn.disabled = pagination.page + 1 >= totalPages;
+    nextBtn.addEventListener("click", () => pagination.onPageChange(pagination.page + 1));
+
+    pager.append(prevBtn, numRow, nextBtn);
   }
 }
 

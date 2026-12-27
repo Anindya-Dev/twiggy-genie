@@ -192,3 +192,38 @@ async def test_cross_user_access_prevention(client: AsyncClient) -> None:
     assert cross_resp.status_code == 403
     assert cross_resp.json()["error"]["code"] == "forbidden"
 
+
+async def test_update_my_profile_persists_preferences(client: AsyncClient) -> None:
+    """PATCH /api/v1/auth/me updates diet, allergens, city, address, and budget."""
+    reg = (
+        await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "prefs@example.com",
+                "password": "StrongPassword123!",
+                "full_name": "Prefs User",
+                "city": "Bengaluru",
+            },
+        )
+    ).json()
+    headers = {"Authorization": f"Bearer {reg['access_token']}"}
+
+    patch_resp = await client.patch(
+        "/api/v1/auth/me",
+        json={
+            "diet": "eggetarian",
+            "allergens": ["Peanut", "Dairy"],
+            "city": "Mumbai",
+            "address": "Bandra West",
+            "budget": 650,
+        },
+        headers=headers,
+    )
+    assert patch_resp.status_code == 200
+    updated = patch_resp.json()
+    assert updated["diet"] == "eggetarian"
+    assert updated["allergens"] == ["dairy", "peanut"]
+    assert updated["city"] == "Mumbai"
+    assert updated["address"] == "Bandra West"
+    assert updated["budget"] == 650
+

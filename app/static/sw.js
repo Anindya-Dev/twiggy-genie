@@ -1,5 +1,5 @@
 /* Twiggy Genie Service Worker v3 — Static Shell Only (Zero Auth/API Caching) */
-const CACHE_NAME = "twiggy-genie-shell-v3";
+const CACHE_NAME = "twiggy-genie-shell-v15";
 const STATIC_ASSETS = [
   "/",
   "/offline.html",
@@ -18,6 +18,7 @@ const STATIC_ASSETS = [
   "/static/images/dessert.svg",
   "/static/images/chaat.svg",
   "/static/images/plate.svg",
+  "/static/images/hero-food.svg",
   "/static/js/state.js",
   "/static/js/main.js",
   "/static/js/api/client.js",
@@ -81,7 +82,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: "no-cache" })
       .then((networkResp) => {
         if (networkResp.ok) {
           const copy = networkResp.clone();

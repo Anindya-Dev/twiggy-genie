@@ -59,6 +59,13 @@ def create_app() -> FastAPI:
     application.include_router(agent_router)
     application.include_router(mcp_router)
 
+    @application.middleware("http")
+    async def static_no_cache_middleware(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/static/") or request.url.path == "/":
+            response.headers.setdefault("Cache-Control", "no-cache, must-revalidate")
+        return response
+
     static_dir = Path(__file__).resolve().parent / "static"
     if static_dir.exists():
         application.mount("/static", StaticFiles(directory=static_dir), name="static")
@@ -79,6 +86,7 @@ def create_app() -> FastAPI:
             return FileResponse(
                 static_dir / "sw.js",
                 media_type="application/javascript",
+                headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
             )
 
         @application.get("/offline.html", include_in_schema=False)
@@ -93,6 +101,7 @@ def create_app() -> FastAPI:
             "status": "healthy",
             "database": "connected",
             "version": settings.app_version,
+            "environment": get_settings().environment,
         }
 
     return application

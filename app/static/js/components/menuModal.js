@@ -111,7 +111,7 @@ function renderMenuCard(backdrop, menu) {
 
     const allergens = document.createElement("div");
     allergens.style.fontSize = "0.78rem";
-    allergens.style.color = "var(--accent-orange)";
+    allergens.style.color = dish.allergens?.length ? "var(--accent-danger)" : "var(--accent-green)";
     allergens.textContent = dish.allergens?.length
       ? `Allergens: ${dish.allergens.join(", ")}`
       : "No listed allergens";
@@ -137,7 +137,7 @@ function renderMenuCard(backdrop, menu) {
 
     const addBtn = document.createElement("button");
     addBtn.type = "button";
-    addBtn.className = "btn-lime";
+    addBtn.className = "btn-primary";
     addBtn.textContent = "+ Add";
     addBtn.addEventListener("click", async () => {
       alertBox.style.display = "none";

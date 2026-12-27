@@ -16,6 +16,7 @@ All errors return a uniform JSON envelope:
 - **`POST /api/v1/auth/register`** — Register user (`email`, `password`, `full_name`, `diet`, `allergens`, `city`, `address`, `budget`). Returns `201` with `TokenResponse`.
 - **`POST /api/v1/auth/login`** — Authenticate with `email` and `password`. Returns `200` with `TokenResponse`.
 - **`GET /api/v1/auth/me`** *(Bearer JWT)* — Returns authenticated user's `UserProfileResponse`.
+- **`PATCH /api/v1/auth/me`** *(Bearer JWT)* — Updates authenticated user's `diet`, `allergens`, `city`, `address`, and `budget` (`UpdateProfileRequest`), returning `UserProfileResponse`.
 - **`GET /api/v1/auth/users/{user_id}`** *(Bearer JWT)* — Returns profile only if `current_user.id == user_id` (`403` otherwise).
 - **`POST /api/eval/token`** — Provisions a fresh evaluation user with full profile (`veg`, `jain`, `eggetarian`, `nonveg`, `allergens`, `city`, `address`, `budget`) and returns `201` with a genuine `TokenResponse`.
 

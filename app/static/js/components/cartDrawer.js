@@ -65,7 +65,7 @@ export function renderCartDrawer(backdrop = document.getElementById("cart-drawer
   }
 
   const restLabel = document.createElement("div");
-  restLabel.className = "status-badge purple";
+  restLabel.className = "status-badge coral";
   restLabel.style.marginBottom = "0.75rem";
   restLabel.textContent = `${cart.restaurant_name || cart.restaurant_id} • v${cart.version}`;
   top.appendChild(restLabel);
@@ -163,7 +163,7 @@ export function renderCartDrawer(backdrop = document.getElementById("cart-drawer
   const totalLbl = document.createElement("strong");
   totalLbl.textContent = `Subtotal (${cart.total_items} items)`;
   const totalVal = document.createElement("strong");
-  totalVal.style.color = "var(--accent-lime)";
+  totalVal.style.color = "var(--accent-primary)";
   totalVal.style.fontSize = "1.25rem";
   totalVal.textContent = `₹${cart.subtotal}`;
   totalRow.append(totalLbl, totalVal);
@@ -182,7 +182,7 @@ export function renderCartDrawer(backdrop = document.getElementById("cart-drawer
 
   const checkoutBtn = document.createElement("button");
   checkoutBtn.type = "button";
-  checkoutBtn.className = "btn-lime";
+  checkoutBtn.className = "btn-primary";
   checkoutBtn.style.flex = "1";
   checkoutBtn.textContent = "Preview & Checkout";
   checkoutBtn.addEventListener("click", () => {
